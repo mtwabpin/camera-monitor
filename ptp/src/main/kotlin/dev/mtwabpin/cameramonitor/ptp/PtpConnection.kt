@@ -15,6 +15,11 @@ internal fun ByteArray.put32(at: Int, value: Int) {
     put16(at + 2, value shr 16)
 }
 
+/** Takes data in pieces. The array is reused, so read it only during the call. */
+fun interface PieceSink {
+    fun take(bytes: ByteArray, offset: Int, length: Int)
+}
+
 /**
  * One command at a time over the cable: sends it, collects the data however it is cut up, and returns the response code. Allocates nothing per
  * command, except when the buffer has to grow.
@@ -38,6 +43,10 @@ internal class PtpConnection(
     var dataLength = 0
         private set
 
+    /** How much data the camera said it would send. */
+    var announcedLength = 0L
+        private set
+
     /** When the last byte of the data arrived. */
     var dataArrivalNanos = 0L
         private set
@@ -50,7 +59,14 @@ internal class PtpConnection(
     private var fruitless = 0
 
     /** Sends one command and returns the response code. Data goes straight into [into]. */
-    fun transact(operation: Int, parameters: IntArray, into: JpegFrame, timeoutMillis: Int): Int = mapErrors(operation) {
+    fun transact(operation: Int, parameters: IntArray, into: JpegFrame, timeoutMillis: Int): Int =
+        send(operation, parameters, into, timeoutMillis, null)
+
+    /** Like [transact], but the data goes to [sink] piece by piece, because it can be large. Only [dataLength] stays. */
+    fun stream(operation: Int, parameters: IntArray, buffer: JpegFrame, timeoutMillis: Int, sink: PieceSink): Int =
+        send(operation, parameters, buffer, timeoutMillis, sink)
+
+    private fun send(operation: Int, parameters: IntArray, into: JpegFrame, timeoutMillis: Int, sink: PieceSink?): Int = mapErrors(operation) {
         if (!inStep) drain()
         inStep = false
         transaction = if (operation == Operation.OPEN_SESSION) 0 else transaction + 1
@@ -61,7 +77,7 @@ internal class PtpConnection(
         command.put32(8, transaction)
         for (i in parameters.indices) command.put32(HEADER + 4 * i, parameters[i])
         transport.write(command, length, timeoutMillis)
-        receive(operation, into, timeoutMillis).also { inStep = true }
+        receive(operation, into, timeoutMillis, sink).also { inStep = true }
     }
 
     /** After a start that failed: both endpoints cleared, and nothing left to read. */
@@ -99,11 +115,12 @@ internal class PtpConnection(
         if (bytes > 0) log.line("threw away $bytes bytes of an old answer")
     }
 
-    private fun receive(operation: Int, into: JpegFrame, timeoutMillis: Int): Int {
+    private fun receive(operation: Int, into: JpegFrame, timeoutMillis: Int, sink: PieceSink?): Int {
         start = 0
         end = 0
         dataOffset = 0
         dataLength = 0
+        announcedLength = 0
         fruitless = 0
         lastReadWasShort = false
         var holdsData = false
@@ -121,13 +138,21 @@ internal class PtpConnection(
             val type = into.bytes.u16(start + 4)
             val code = into.bytes.u16(start + 6)
             val isOurs = into.bytes.u32(start + 8) == transaction.toLong()
-            val limit = if (type == ContainerType.DATA) MAX_CONTAINER else PACKET
+            val limit = if (type != ContainerType.DATA) PACKET else if (sink != null && isOurs) MAX_STREAM else MAX_CONTAINER
             if (type < ContainerType.DATA || type > ContainerType.EVENT || total < HEADER || total > limit) {
                 throw CameraException.BadAnswer("%04x: container of type %d with %d bytes".format(operation, type, total))
             }
             if (type == ContainerType.RESPONSE && isOurs) return code
+            val isAnswer = type == ContainerType.DATA && isOurs && code == operation && !holdsData
+            if (isAnswer) announcedLength = total - HEADER
+            if (isAnswer && sink != null) {
+                holdsData = true
+                pass(into, total, timeoutMillis, sink)
+                dataArrivalNanos = lastReadNanos
+                continue
+            }
             val containerEnd = if (type == ContainerType.DATA) collect(into, total.toInt(), timeoutMillis) else minOf(start + total.toInt(), end)
-            if (type == ContainerType.DATA && isOurs && code == operation && !holdsData) {
+            if (isAnswer) {
                 holdsData = true
                 dataOffset = start + HEADER
                 dataLength = containerEnd - dataOffset
@@ -156,6 +181,28 @@ internal class PtpConnection(
         return wanted
     }
 
+    /**
+     * Hands on the data of the container at [start] while it arrives. Afterwards [start] is behind it, or at the response when the camera sent
+     * less than announced.
+     */
+    private fun pass(into: JpegFrame, total: Long, timeoutMillis: Int, sink: PieceSink) {
+        var left = total - HEADER
+        start += HEADER
+        while (true) {
+            val count = minOf(left, (end - start).toLong()).toInt()
+            if (count > 0) sink.take(into.bytes, start, count)
+            start += count
+            dataLength += count
+            left -= count
+            if (left == 0L) return
+            val transferEnded = lastReadWasShort
+            start = 0
+            end = 0
+            read(into, minOf(PIECE.toLong(), (left + PACKET - 1) / PACKET * PACKET).toInt(), timeoutMillis)
+            if (transferEnded && isResponse(into.bytes, 0)) return
+        }
+    }
+
     /** Whether the last read brought exactly the response to the current command. */
     private fun isResponse(bytes: ByteArray, at: Int): Boolean {
         val length = end - at
@@ -179,9 +226,15 @@ internal class PtpConnection(
 
         /** The biggest live pictures seen are about 150 KB. A length above this is nonsense. */
         const val MAX_CONTAINER = 8 * 1024 * 1024
+
+        /** A photo of the a6600 has up to about 50 MB. */
+        const val MAX_STREAM = 1024 * 1024 * 1024
+        const val PIECE = 64 * 1024
         const val MAX_STALE = 64
         const val MAX_FRUITLESS_READS = 16
         const val DRAIN_MILLIS = 50
-        const val MAX_DRAIN_READS = 1024
+
+        /** 64 MB: more than a photo that broke off. */
+        const val MAX_DRAIN_READS = 4096
     }
 }

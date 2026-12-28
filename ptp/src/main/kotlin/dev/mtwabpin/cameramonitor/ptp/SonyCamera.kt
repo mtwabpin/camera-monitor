@@ -41,6 +41,7 @@ class SonyCamera(
     private val connection = PtpConnection(transport, log, nanoTime)
     private val answer = JpegFrame()
     private val livePicture = intArrayOf(LIVE_PICTURE_HANDLE.toInt())
+    private val photo = intArrayOf(PHOTO_HANDLE.toInt())
     private var hasSession = false
     private var isClosed = false
 
@@ -52,6 +53,9 @@ class SonyCamera(
     /** Whether a JPEG of this camera had a proper end. Not measured on the a6600, so a missing end only counts after there was one. */
     private var hasSeenEnd = false
     private var hasMissedEnd = false
+
+    /** Set by [photoState] and good for one photo. */
+    private var mayFetchPhoto = false
 
     /** The start sequence of tools/lv.c. Afterwards [nextPicture] works. */
     @Throws(CameraException::class)
@@ -95,11 +99,40 @@ class SonyCamera(
 
     /** All properties (0x9209) whose value is a number. */
     @Throws(CameraException::class)
-    fun properties(): List<SonyProperty> {
+    fun properties(): List<SonyProperty> = properties(log)
+
+    private fun properties(log: EventLog): List<SonyProperty> {
         val response = connection.transact(Operation.SONY_ALL_PROPERTIES, NO_PARAMETERS, answer, ANSWER_MILLIS)
         if (response != Response.OK) throw CameraException.Refused(Operation.SONY_ALL_PROPERTIES, response)
         val from = connection.dataOffset
         return PropertyParser(answer.bytes, from, from + connection.dataLength, log).parse()
+    }
+
+    /** Whether photos wait in the camera's memory. Reads all properties: the short form, only what has changed, can leave this one out. */
+    @Throws(CameraException::class)
+    fun photoState(): PhotoState {
+        mayFetchPhoto = false
+        val values = properties(log = { })
+        fun value(code: Int) = values.firstOrNull { it.code == code }?.current?.toInt()
+        return PhotoState(value(Property.PHOTOS_IN_MEMORY) ?: 0, value(Property.SAVE_DESTINATION)).also { mayFetchPhoto = it.ready > 0 }
+    }
+
+    /** About the first photo that waits. Only after [photoState] has said that one is ready; anything else can crash the camera. */
+    @Throws(CameraException::class)
+    fun photoInfo(): PhotoInfo {
+        check(mayFetchPhoto) { "no photo is ready" }
+        val response = connection.transact(Operation.GET_OBJECT_INFO, photo, answer, PHOTO_MILLIS)
+        if (response != Response.OK) throw CameraException.Refused(Operation.GET_OBJECT_INFO, response)
+        return PhotoInfo.parse(answer.bytes, connection.dataOffset, connection.dataLength)
+    }
+
+    /** Hands the photo to [sink] in pieces. This takes it out of the camera's memory. The next one needs [photoState] again. */
+    @Throws(CameraException::class)
+    fun fetchPhoto(sink: PieceSink): PhotoTransfer {
+        check(mayFetchPhoto) { "no photo is ready" }
+        mayFetchPhoto = false
+        val response = connection.stream(Operation.GET_OBJECT, photo, answer, PHOTO_MILLIS, sink)
+        return PhotoTransfer(response, connection.dataLength.toLong(), connection.announcedLength)
     }
 
     /**
@@ -195,5 +228,8 @@ class SonyCamera(
         /** The usual answer takes 4 ms. */
         const val PICTURE_MILLIS = 1000
         const val CLOSE_MILLIS = 500
+
+        /** The camera may still be writing to its card. */
+        const val PHOTO_MILLIS = 10_000
     }
 }

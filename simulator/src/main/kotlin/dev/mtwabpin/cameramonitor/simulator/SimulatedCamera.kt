@@ -3,6 +3,8 @@ package dev.mtwabpin.cameramonitor.simulator
 import dev.mtwabpin.cameramonitor.ptp.ContainerType
 import dev.mtwabpin.cameramonitor.ptp.LIVE_PICTURE_HANDLE
 import dev.mtwabpin.cameramonitor.ptp.Operation
+import dev.mtwabpin.cameramonitor.ptp.PHOTO_HANDLE
+import dev.mtwabpin.cameramonitor.ptp.Property
 import dev.mtwabpin.cameramonitor.ptp.PtpTransport
 import dev.mtwabpin.cameramonitor.ptp.Response
 import dev.mtwabpin.cameramonitor.ptp.TransportDisconnected
@@ -65,11 +67,15 @@ enum class Filling {
  *
  * After [Fault.UNPLUGGED] or [close] it stays disconnected, as an open USB device does: plugging in again means a new object. After
  * [Fault.SILENT] and [Fault.HALF_ANSWER] it goes back to work with [Fault.NONE] and a new OpenSession.
+ *
+ * [photos] is what the shutter left in the camera's memory. How it behaves comes from the comments in libgphoto2 and AlphaWire, not from this
+ * camera: d215 counts the files, its highest bit says that they can be fetched, and asking for a photo before that crashes the camera.
  */
 class SimulatedCamera(
     private val pictures: PictureSource,
     mode: SimulatedMode = SimulatedMode.MOVIE_30P,
     private val nanoTime: () -> Long = System::nanoTime,
+    val photos: PhotoMemory = PhotoMemory(),
 ) : PtpTransport {
     /** Guards everything below. Pictures are drawn without it, so that [mode], [fault] and [close] never wait for a drawing. */
     private val lock = ReentrantLock()
@@ -89,6 +95,14 @@ class SimulatedCamera(
     private var startStep = 0
     private var schedule = Schedule(nanoTime(), mode.picturesPerSecond)
     private var sentNumber = 0L
+
+    /** Asked for a photo that wasn't there or wasn't ready. It stays dead, like a camera that needs its battery taken out. */
+    var hasCrashed = false
+        get() = lock.withLock { field }
+        private set
+
+    /** How fast photos go over the cable, 0 for as fast as possible. */
+     var photoBytesPerSecond = 0
 
     private val extensionInfo = saved("extinfo.bin")
     private val properties = saved("props.bin")
@@ -154,10 +168,30 @@ class SimulatedCamera(
         require(length > 0 && offset >= 0 && offset + length <= buffer.size)
         lock.withLock {
             val transfer = await(timeoutMillis) { toHost.firstOrNull() } ?: throw TransportTimeout()
+            if (transfer.isPhoto && photoBytesPerSecond > 0) keepPace(transfer)
             val count = transfer.read(buffer, offset, length)
-            if (transfer.finished) toHost.removeFirst()
+            if (transfer.finished) {
+                toHost.removeFirst()
+                if (transfer.isPhoto) photos.fetched(nanoTime())
+            }
             if (count < 0) throw TransportException("overflow: a packet didn't fit into a read of $length bytes and is lost")
             return count
+        }
+    }
+
+    /** Waits when the photo is ahead of [photoBytesPerSecond]; [close] and [fault] end the wait. */
+    private fun keepPace(transfer: Transfer) {
+        if (transfer.startedNanos == 0L) transfer.startedNanos = nanoTime()
+        while (true) {
+            checkConnected()
+            val ahead = transfer.position * 1_000_000_000L / photoBytesPerSecond - (nanoTime() - transfer.startedNanos)
+            if (ahead < 2_000_000) return
+            try {
+                changed.awaitNanos(ahead)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw TransportDisconnected("interrupted", e)
+            }
         }
     }
 
@@ -246,11 +280,42 @@ class SimulatedCamera(
             } else {
                 respond(command, INVALID_PARAMETER)
             }
-            Operation.SONY_ALL_PROPERTIES -> sendData(command, properties)
-            Operation.GET_OBJECT -> return livePicture(command)
+            Operation.SONY_ALL_PROPERTIES -> {
+                properties.putU16(currentValueOf(Property.PHOTOS_IN_MEMORY), photos.d215(nanoTime()))
+                properties.putU16(currentValueOf(Property.SAVE_DESTINATION), photos.destination)
+                sendData(command, properties)
+            }
+            Operation.GET_OBJECT_INFO -> if (command.parameter(0) == PHOTO_HANDLE) {
+                photo()?.let { sendData(command, objectInfo(it.name, it.format, it.size)) }
+            } else {
+                respond(command, INVALID_OBJECT_HANDLE)
+            }
+            Operation.GET_OBJECT -> {
+                if (command.parameter(0) != PHOTO_HANDLE) return livePicture(command)
+                photo()?.let { sendPhoto(command, it) }
+            }
             else -> respond(command, Response.OPERATION_NOT_SUPPORTED)
         }
         return null
+    }
+
+    /** The saved properties hold each of these once: code, type 4 (two bytes), get/set, enabled, factory value, current value. */
+    private fun currentValueOf(property: Int): Int = (0 until properties.size - 10).first {
+        properties.u16(it) == property && properties.u16(it + 2) == 4 && properties[it + 5].toInt() == 1
+    } + 8
+
+    /** The first photo, or null after a crash. */
+    private fun photo(): SimulatedFile? = photos.ready(nanoTime()) ?: run {
+        hasCrashed = true
+        gone = true
+        changed.signalAll()
+        null
+    }
+
+    private fun sendPhoto(command: Command, file: SimulatedFile) {
+        file.container.putHeader(file.container.size, ContainerType.DATA, command.operation, command.transaction)
+        toHost.addLast(Transfer(file.container, file.container.size, isPhoto = true))
+        respond(command, Response.OK)
     }
 
     /** 0x9201: step 1 starts over; step 2 needs step 1; step 3 needs step 2 and the extension info, and starts the live picture. */
@@ -362,8 +427,10 @@ class SimulatedCamera(
 }
 
 /** One bulk transfer to the host. With [ends] false the camera stops after [length] bytes, without the short packet that ends a transfer. */
-private class Transfer(private val bytes: ByteArray, private val length: Int, private val ends: Boolean = true) {
-    private var position = 0
+private class Transfer(private val bytes: ByteArray, private val length: Int, private val ends: Boolean = true, val isPhoto: Boolean = false) {
+    var position = 0
+        private set
+    var startedNanos = 0L
     var finished = false
         private set
 

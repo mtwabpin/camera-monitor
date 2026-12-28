@@ -25,6 +25,20 @@ internal fun ByteArray.putHeader(length: Int, type: Int, code: Int, transaction:
     putU32(8, transaction)
 }
 
+/** The ObjectInfo dataset of the PTP standard with name, format and size; everything else is empty. */
+internal fun objectInfo(name: String, format: Int, size: Long): ByteArray {
+    val text = if (name.isEmpty()) 1 else 1 + 2 * (name.length + 1)
+    // Behind the name: date of capture, date of change and keywords, all empty.
+    val bytes = ByteArray(52 + text + 3)
+    bytes.putU16(4, format)
+    bytes.putU32(8, size)
+    if (name.isNotEmpty()) {
+        bytes[52] = (name.length + 1).toByte()
+        name.forEachIndexed { i, character -> bytes.putU16(53 + 2 * i, character.code) }
+    }
+    return bytes
+}
+
 /** The DeviceInfo dataset of the PTP standard, made up for the simulator: only names, vendor and operations are like the a6600's. */
 internal fun deviceInfo(): ByteArray {
     val out = ByteArrayOutputStream()
@@ -53,7 +67,7 @@ internal fun deviceInfo(): ByteArray {
     text("")
     u16(0) // functional mode: standard
     codes(
-        Operation.GET_DEVICE_INFO, Operation.OPEN_SESSION, Operation.CLOSE_SESSION, Operation.GET_OBJECT,
+        Operation.GET_DEVICE_INFO, Operation.OPEN_SESSION, Operation.CLOSE_SESSION, Operation.GET_OBJECT_INFO, Operation.GET_OBJECT,
         Operation.SONY_CONNECT, Operation.SONY_EXTENSION_INFO, Operation.SONY_ALL_PROPERTIES,
     )
     codes() // events

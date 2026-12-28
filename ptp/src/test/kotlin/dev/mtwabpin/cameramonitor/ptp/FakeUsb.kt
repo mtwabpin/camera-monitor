@@ -17,6 +17,7 @@ class FakeClock {
 class Command(val bytes: ByteArray) {
     val code = bytes.u16(6)
     val transaction = bytes.u32(8).toInt()
+    fun parameter(index: Int) = bytes.u32(12 + 4 * index)
 }
 
 /**

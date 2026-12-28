@@ -11,6 +11,7 @@ object Operation {
     const val GET_DEVICE_INFO = 0x1001
     const val OPEN_SESSION = 0x1002
     const val CLOSE_SESSION = 0x1003
+    const val GET_OBJECT_INFO = 0x1008
     const val GET_OBJECT = 0x1009
 
     /** Parameter 1, 2 and 3: the three steps of the start. */
@@ -33,6 +34,25 @@ object Response {
 
 /** The object handle that holds the newest live picture. */
 const val LIVE_PICTURE_HANDLE = 0xffffc002L
+
+/**
+ * The object handle that holds the photo the camera wants to hand over. Asking for it while there is none can crash the camera, so only
+ * [SonyCamera] uses it, and only after the camera has said that a photo is ready.
+ */
+const val PHOTO_HANDLE = 0xffffc001L
+
+object Property {
+    /** How many files wait in the camera's memory. The highest bit is set when they can be fetched. */
+    const val PHOTOS_IN_MEMORY = 0xd215
+
+    /** Where the camera puts photos: 1 only to the computer, 17 to the computer and the card. The a6600 has no other choice. */
+    const val SAVE_DESTINATION = 0xd222
+}
+
+object PhotoFormat {
+    const val JPEG = 0x3801
+    const val SONY_RAW = 0xb101
+}
 
 /** One line for the log that the owner can share. Never a serial number, never picture data. */
 fun interface EventLog {

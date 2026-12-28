@@ -104,7 +104,7 @@ class CommandsTest {
         host.start()
         assertEquals(0x201d, host.ask(Operation.SONY_CONNECT, 4, 0, 0).code)
         assertEquals(0x201d, host.ask(Operation.SONY_EXTENSION_INFO, 1).code)
-        assertEquals(0x2009, host.ask(Operation.GET_OBJECT, LIVE_PICTURE_HANDLE - 1).code)
+        assertEquals(0x2009, host.ask(Operation.GET_OBJECT, LIVE_PICTURE_HANDLE + 1).code)
     }
 
     @Test fun deviceInfoIsValidWithAndWithoutSession() {

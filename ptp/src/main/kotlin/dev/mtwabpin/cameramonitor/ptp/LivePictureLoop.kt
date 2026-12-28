@@ -2,11 +2,12 @@ package dev.mtwabpin.cameramonitor.ptp
 
 import java.util.Locale
 
-/** Asks for pictures at the camera's pace and publishes each new one. */
+/** Asks for pictures at the camera's pace and publishes each new one. In between, [photos] fetches what the camera's shutter leaves behind. */
 class LivePictureLoop(
     private val camera: SonyCamera,
     private val mailbox: FrameMailbox,
     private val log: EventLog,
+    private val photos: PhotoCollector? = null,
     private val sleepMillis: (Long) -> Unit = Thread::sleep,
 ) {
     /** Runs until [isActive] says no or the thread is interrupted. Broken pictures are counted and skipped. */
@@ -16,13 +17,17 @@ class LivePictureLoop(
         val report = Report(camera.nanoTime())
         val trouble = Trouble()
         var frame = mailbox.frameToFill()
+        var gotPicture = false
         try {
             while (isActive()) {
-                val asked = camera.nanoTime()
+                var asked = 0L
                 val result = try {
+                    photos?.look(afterPicture = gotPicture)
+                    gotPicture = false
+                    asked = camera.nanoTime()
                     camera.nextPicture(frame).also { trouble.over() }
                 } catch (e: CameraException) {
-                    if (trouble.isTooMuch(e, camera.nanoTime())) throw e
+                    if (trouble.isTooMuch(e, camera.nanoTime(), photos?.isComing == true)) throw e
                     log.line("live picture: ${e.message}; trying on")
                     sleepMillis(REFUSED_PAUSE)
                     continue
@@ -33,6 +38,7 @@ class LivePictureLoop(
                         pace.picture(frame.arrivalNanos)
                         report.picture(frame.arrivalNanos, answered - asked)
                         mailbox.publish(frame)
+                        gotPicture = true
                         frame = mailbox.frameToFill()
                     }
                     LiveResult.BROKEN -> {
@@ -49,7 +55,7 @@ class LivePictureLoop(
                         report.tooEarly++
                     }
                 }
-                if (report.isDue(answered)) log.line(report.finish(answered))
+                if (report.isDue(answered)) log.line(report.finish(answered) + (photos?.let { "; " + it.report() } ?: ""))
                 sleepMillis(pace.pauseMillis(camera.nanoTime()))
             }
         } catch (_: InterruptedException) {
@@ -71,13 +77,14 @@ class LivePictureLoop(
             refused = false
         }
 
-        fun isTooMuch(e: CameraException, now: Long): Boolean = when (e) {
+        /** With [photoIsComing] the camera may be busy for as long as its longest exposure takes. */
+        fun isTooMuch(e: CameraException, now: Long, photoIsComing: Boolean): Boolean = when (e) {
             is CameraException.Gone -> true
             is CameraException.NoAnswer, is CameraException.BadAnswer -> ++failures > 1
             is CameraException.Refused -> {
                 if (!refused) refusedSince = now
                 refused = true
-                e.response == Response.SESSION_NOT_OPEN || now - refusedSince > REFUSED_PATIENCE
+                e.response == Response.SESSION_NOT_OPEN || now - refusedSince > (if (photoIsComing) PHOTO_PATIENCE else REFUSED_PATIENCE)
             }
         }
     }
@@ -122,6 +129,7 @@ class LivePictureLoop(
         const val REPORT_EVERY = 10_000_000_000L
         const val REFUSED_PAUSE = 50L
         const val REFUSED_PATIENCE = 3_000_000_000L
+        const val PHOTO_PATIENCE = 40_000_000_000L
     }
 }
 

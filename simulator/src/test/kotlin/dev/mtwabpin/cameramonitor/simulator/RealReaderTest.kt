@@ -62,7 +62,7 @@ class RealReaderTest {
             val mailbox = FrameMailbox()
             val seen = mutableListOf<Picture>()
             val end = clock.nanos + 5_000_000_000
-            LivePictureLoop(camera, mailbox, { }, { clock.advanceMillis(maxOf(1, it)) }).run {
+            LivePictureLoop(camera, mailbox, { }) { clock.advanceMillis(maxOf(1, it)) }.run {
                 mailbox.take(0)?.let {
                     seen += it.picture()
                     mailbox.release(it)
@@ -121,7 +121,7 @@ class RealReaderTest {
             assertEquals("$filling", LiveResult.BROKEN, camera.nextPicture(JpegFrame()))
             val mailbox = FrameMailbox()
             val middle = clock.nanos + 1_000_000_000
-            LivePictureLoop(camera, mailbox, { }, { clock.advanceMillis(maxOf(1, it)) }).run {
+            LivePictureLoop(camera, mailbox, { }) { clock.advanceMillis(maxOf(1, it)) }.run {
                 clock.nanos += 100_000
                 if (clock.nanos > middle) simulated.fault = Fault.NONE else assertEquals("$filling", 0L, mailbox.published)
                 clock.nanos < middle + 1_000_000_000

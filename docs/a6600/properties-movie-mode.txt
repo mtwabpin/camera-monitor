@@ -1,0 +1,81 @@
+Camera summary:
+Manufacturer: Sony Corporation
+Model: ILCE-6600
+  Version: 1.0
+Vendor Extension ID: 0x11 (1.0)
+Vendor Extension Description: Sony PTP Extensions
+
+Capture Formats: 
+Display Formats: JPEG, MPO, ARW
+
+Device Capabilities:
+	File Download, No File Deletion, No File Upload
+	No Image Capture, No Open Capture, Sony Capture
+
+Storage Devices Summary:
+
+Device Property Summary:
+Compression Setting       (5004 rw u8 ): Enumeration [1,2,3,4,16,19,20,18,32,35] value: 3
+White Balance             (5005 rw u16): Enumeration [2,4,32785,32784,6,32769,32770,32771,32772,32816,32786,32800,32801,32802] value: Automatic (2)
+F-Number                  (5007 ro u16): Range [0 - 65535, step 1] value: f/2.8 (280)
+Focus Mode                (500a rw u16): Enumeration [1,32772] value: 32772
+Exposure Metering Mode    (500b rw u16): Enumeration [4,32769,32770,32772,32773,32771,32774] value: 32769
+Flash Mode                (500c rw u16): Enumeration [2,1,4,3,5,32769,32771,32817,32818,32833,32834] value: Flash off (2)
+Exposure Program Mode     (500e rw u16): Enumeration [32768,2,3,4,1,32848,32849,32850,32851,32900,32901,32902,32903,7,32785,32789,32788,32786,32787,32791] value: 32848
+Exposure Bias Compensation (5010 rw i16): Enumeration [0,5000,4700,4500,4300,4000,3700,3500,3300,3000,2700,2500,2300,2000,1700,1500,1300,1000,700,500,300,-300,-500,-700,-1000,-1300,-1500,-1700,-2000,-2300,-2500,-2700,-3000,-3300,-3500,-3700,-4000,-4300,-4500,-4700,-5000] value: 0.0 stops (0)
+Still Capture Mode        (5013 rw u16): Enumeration [1,2,32789,32786,32784,32773,32771,32772,32776,32777,32780,32781,32782,32783,33591,34103,35127,33623,34135,35159,33655,34167,35191,33553,34065,35089,33569,34081,33585,34097,33590,34102,35126,33622,34134,35158,33654,34166,35190,33552,34064,35088,33568,34080,33584,34096,32792,32808,32793,32809] value: Single Shot (1)
+DOC Compensation          (d200 rw i16): Enumeration [0,3000,2700,2500,2300,2000,1700,1500,1300,1000,700,500,300,-300,-500,-700,-1000,-1300,-1500,-1700,-2000,-2300,-2500,-2700,-3000] value: 0
+DRangeOptimize            (d201 rw u8 ): Enumeration [1,31,17,18,19,20,21] value: 31
+Image size                (d203 rw u8 ): Enumeration [1,2,3] value: 1
+Shutter speed             (d20d ro u32): Range [0 - 4294967295, step 1] value: 65566
+Battery Level Indicator   (d20e ro u8 ): Enumeration [1,2,3,8,9,10,4,12,5,13,6,14,7,15,16] value: 7
+Color temperature         (d20f ro u16): Range [2500 - 9900, step 100] value: 0
+Aspect Ratio              (d211 rw u8 ): Enumeration [1,2,4] value: 1
+Focus Indication          (d213 ro u8 ): Enumeration [1,2,3,5,6,7] value: 1
+ISO                       (d21e rw u32): Enumeration [16777215,25,50,64,80,100,125,160,200,250,320,400,500,640,800,1000,1250,1600,2000,2500,3200,4000,5000,6400,8000,10000,12800,16000,20000,25600,32000,40000,51200,64000,80000,102400,128000,160000,204800,256000,320000,409600,33554431,16777241,16777266,16777280,16777296,16777316,16777341,16777376,16777416,16777466,16777536,16777616,16777716,16777856,16778016,16778216,16778466,16778816,16779216,16779716,16780416,16781216,16782216,16783616,16785216,16787216,16790016,16793216,16802816,16828416,16879616,16982016,17186816,50331647,33554532,33554632,33554832,33555232,33556032,33557632,33560832,33567232,33580032,33605632,33656832,33759232,33964032] value: 16777215
+Picture Effect            (d21b rw u16): Enumeration [32768,32769,32770,32771,32772,32773,32784,32800,32801,32816,32832,32848,32849,32850,32851,32864] value: 32768
+Movie Recording State     (d21d ro u8 ): Range [0 - 2, step 1] value: 0
+FELock Indication         (d21f rw u8 ): Enumeration [2,1] value: 1
+AELock Indication         (d217 rw u8 ): Enumeration [2,1] value: 1
+Battery Level             (d218 ro i8 ): Range [-1 - 100, step 1] value: 85
+Sensor Crop               (d219 ro u8 ): Enumeration [2,1] value: 2
+[Unknown Property]        (d212 rw u8 ): Range [0 - 15, step 1] value: 0
+CC Filter                 (d210 rw u8 ): Range [164 - 220, step 1] value: 192
+AB Filter                 (d21c rw u8 ): Range [164 - 220, step 2] value: 192
+Capture Target            (d222 rw u16): Enumeration [1,17] value: 17
+Focus Area                (d22c rw u16): Enumeration [1,2,3,257,258,259,260] value: 1
+Focus Magnifier Status    (d22d ro u8 ): Enumeration [0,1,2] value: 0
+[Unknown Property]        (d22e ro u16): Enumeration [] value: 59
+Current Focus Magnifier Ratio (d22f ro u16): Enumeration [] value: 0
+Focus Magnifier Position  (d230 ro u32): Enumeration [] value: 20971734
+Live View Setting Effect  (d231 ro u8 ): Enumeration [1,2] value: 1
+[Unknown Property]        (d232 ro u32): Enumeration [] value: 20971700
+[Unknown Property]        (d233 ro u8 ): Enumeration [0,1] value: 0
+Manual Focus Adjust Enabled (d235 ro u8 ): Enumeration [0,1] value: 0
+[Unknown Property]        (d236 rw u8 ): Enumeration [0,1] value: 1
+AWB Lock Indication       (d24e rw u8 ): Enumeration [2,1] value: 1
+Interval REC Model        (d24f ro u8 ): Enumeration [2,1] value: 1
+Interval REC Status       (d250 ro u8 ): Enumeration [0,1] value: 0
+Live View Status          (d221 rw u8 ): Enumeration [0,1,2] value: 1
+Zoom                      (d214 rw u32): Range [0 - 4294967295, step 1] value: 4294967295
+Objects in memory         (d215 rw u16): Range [0 - 65535, step 1] value: 0
+[Unknown Property]        (d220 -- ---): PTP error 2002 on query
+ShutterHalfRelease        (d2c1 rw u16): Enumeration [1,2] value: 1
+ShutterRelease            (d2c2 rw u16): Enumeration [1,2] value: 1
+AELButton                 (d2c3 rw u16): Enumeration [1,2] value: 1
+FELButton                 (d2c9 rw u16): Enumeration [1,2] value: 1
+MovieRecButtonHold        (d2c8 rw u16): Enumeration [1,2] value: 1
+AWBLButton                (d2d9 rw u16): Enumeration [1,2] value: 1
+ReleaseLock               (d2c5 rw u16): Enumeration [1,2] value: 1
+RequestOneShooting        (d2c7 rw u16): Enumeration [1,2] value: 1
+Focus Magnifier           (d2cb rw u16): Enumeration [1,2] value: 1
+Focus Magnifier Cancel    (d2cc rw u16): Enumeration [1,2] value: 1
+Remote Key Up             (d2cd rw u16): Enumeration [1,2] value: 1
+Remote Key Down           (d2ce rw u16): Enumeration [1,2] value: 1
+Remote Key Left           (d2cf rw u16): Enumeration [1,2] value: 1
+Remote Key Right          (d2d0 rw u16): Enumeration [1,2] value: 1
+AF/MF Hold                (d2d2 rw u16): Enumeration [1,2] value: 1
+CancelPixelShiftShooting  (d2d3 rw u16): Enumeration [1,2] value: 1
+PixelShiftShootingMode    (d2d4 rw u16): Enumeration [1,2] value: 1
+Manual Focus Adjust       (d2d1 rw i16): Range [-7 - 7, step 1] value: 0
+

@@ -60,7 +60,7 @@ private fun message(connection: Connection, unpluggedSimulation: Boolean): Pair<
     if (unpluggedSimulation) return stringResource(R.string.simulated_unplugged_title) to emptyList()
     val (title, steps) = when (connection) {
         Connection.NoCamera, Connection.Live -> R.string.no_camera_title to
-            listOf(R.string.no_camera_1, R.string.no_camera_2, R.string.no_camera_3, R.string.no_camera_4)
+            listOf(R.string.no_camera_1, R.string.no_camera_2, R.string.no_camera_photos, R.string.no_camera_3, R.string.no_camera_4)
         Connection.Charging -> R.string.charging_title to listOf(R.string.charging_1, R.string.charging_2)
         Connection.FilesMode -> R.string.files_title to listOf(R.string.files_1, R.string.files_2, R.string.files_3)
         Connection.AskingAccess -> R.string.access_title to listOf(R.string.access_1)

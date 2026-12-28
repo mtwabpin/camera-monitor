@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.mtwabpin.cameramonitor.R
 import dev.mtwabpin.cameramonitor.log.AppLog
 import dev.mtwabpin.cameramonitor.session.Monitor
+import dev.mtwabpin.cameramonitor.session.SimulatedShot
 import dev.mtwabpin.cameramonitor.session.Simulation
 import dev.mtwabpin.cameramonitor.simulator.Fault
 import dev.mtwabpin.cameramonitor.simulator.SimulatedMode
@@ -78,6 +79,8 @@ fun SettingsPanel(monitor: Monitor, log: AppLog, onClose: () -> Unit) {
                 simulation?.let { SimulationControls(monitor, it); HorizontalDivider() }
                 Choice(stringResource(R.string.show_numbers), settings.showNumbers) { on -> monitor.settings.change { it.copy(showNumbers = on) } }
                 Choice(stringResource(R.string.record_sound), settings.sound) { on -> monitor.settings.change { it.copy(sound = on) } }
+                Choice(stringResource(R.string.save_photos), settings.savePhotos) { on -> monitor.settings.change { it.copy(savePhotos = on) } }
+                Help(stringResource(R.string.save_photos_help))
                 SoundShift(settings.soundShiftMillis) { shift -> monitor.settings.change { it.copy(soundShiftMillis = shift) } }
                 HorizontalDivider()
                 OutlinedButton({
@@ -141,6 +144,16 @@ private fun SimulationControls(monitor: Monitor, simulation: Simulation) {
             })) })
         }
     }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SimulatedShot.entries.forEach { shot ->
+            OutlinedButton({ monitor.simulateShot(shot) }) { Text(stringResource(when (shot) {
+                SimulatedShot.JPEG -> R.string.shot_jpeg
+                SimulatedShot.RAW_AND_JPEG -> R.string.shot_raw_and_jpeg
+                SimulatedShot.THREE_JPEGS -> R.string.shot_three
+            })) }
+        }
+    }
+    Choice(stringResource(R.string.simulate_only_to_computer), simulation.onlyToComputer, monitor::simulateDestination)
     OutlinedButton(monitor::endSimulation) { Text(stringResource(R.string.end_simulated)) }
 }
 

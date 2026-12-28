@@ -5,6 +5,7 @@
     <string name="no_camera_title">Plug in the camera</string>
     <string name="no_camera_1">Camera: MENU, Network, Ctrl w/ Smartphone: Off.</string>
     <string name="no_camera_2">Camera: MENU, Setup, USB Connection: PC Remote.</string>
+    <string name="no_camera_photos">Camera: MENU, Setup, PC Remote Settings, Still Img. Save Dest.: always PC+Camera. With PC Only, photos are not on the camera\'s card.</string>
     <string name="no_camera_3">Switch the camera on and connect it with a USB cable that carries data. Many charging cables don\'t.</string>
     <string name="no_camera_4">Still nothing? Some phones have a setting named OTG that must be on. Also try the plug the other way round.</string>
 
@@ -26,7 +27,7 @@
     <string name="connecting_title">Connecting…</string>
 
     <string name="no_answer_title">The camera doesn\'t answer</string>
-    <string name="no_answer_1">The app keeps trying. If nothing changes, unplug the cable, switch the camera off and on, and plug it in again.</string>
+    <string name="no_answer_1">The app keeps trying. If nothing changes: wait until the camera\'s lamp for the memory card is dark, unplug the cable, switch the camera off and on, and plug it in again.</string>
     <string name="in_use_title">Another app is using the camera</string>
     <string name="in_use_1">Close other camera or file apps, then unplug the cable and plug it in again.</string>
     <string name="refused_title">The camera refuses remote control</string>
@@ -55,10 +56,26 @@
     <string name="problem_no_space">The phone\'s storage is full. The recording ended.</string>
     <string name="problem_write_failed">The recording ended because it couldn\'t be written.</string>
 
+    <string name="only_to_computer_title">Photos are not written to the camera\'s card</string>
+    <string name="only_to_computer">The camera is set to PC Only. Always use PC+Camera. To change it: wait until the lamp for the memory card is dark and unplug the cable. Then MENU, Setup, PC Remote Settings, Still Img. Save Dest., PC+Camera. The camera can\'t change this while the cable is in.</string>
+    <string name="photo_progress">Photo: %1$.0f of %2$.0f MB</string>
+    <string name="photo_saved">Photo saved</string>
+    <string name="photo_saved_only_copy">Photo saved on the phone, because the camera\'s card doesn\'t get it (PC Only)</string>
+    <string name="photo_left_on_card">Photo is on the camera\'s card</string>
+    <string name="photo_no_room">The phone\'s storage is full. The photo was not saved on the phone; it is on the camera\'s card.</string>
+    <string name="photo_no_room_no_copy">The phone\'s storage is full. The photo is lost: the camera is set to save only to the computer, so its card doesn\'t have it.</string>
+    <string name="photo_incomplete">A photo didn\'t arrive completely. The part that did is in Pictures/Camera Monitor. If the camera saves to \"PC+Camera\", its card has the whole photo.</string>
+    <string name="photo_lost">A photo didn\'t reach the phone. It should be on the camera\'s card.</string>
+    <string name="photo_lost_no_copy">A photo didn\'t reach the phone, and the camera is set to save only to the computer, so its card doesn\'t have it.</string>
+    <string name="photo_kept">The phone\'s gallery didn\'t take a photo. The app keeps it and tries again the next time you open the app.</string>
+    <string name="photo_not_handed_over">The camera hangs with a photo that the app can\'t fetch. Wait until the lamp for the memory card is dark, pull the cable, and only then switch the camera off.</string>
+
     <string name="settings">Settings</string>
     <string name="close">Close</string>
     <string name="show_numbers">Show size and pictures per second</string>
     <string name="record_sound">Record sound with the phone\'s microphone</string>
+    <string name="save_photos">Save photos to this phone</string>
+    <string name="save_photos_help">Always use PC+Camera in the camera (Still Img. Save Dest.), so that photos are on its card, too. Off: the app only takes photos out of the camera, so that it doesn\'t hang, and drops them. With PC Only it saves them all the same, because there is no other copy.</string>
     <string name="sound_shift">Shift the sound</string>
     <string name="sound_in_place">Not shifted</string>
     <string name="sound_later">%1$d ms later</string>
@@ -71,6 +88,10 @@
     <string name="mode_movie_30p">Movie 30p: 15/s</string>
     <string name="mode_movie_60p">Movie 60p: 20/s</string>
     <string name="mode_photo">Photo: 30/s</string>
+    <string name="simulate_only_to_computer">Camera set to PC Only</string>
+    <string name="shot_jpeg">Take a photo: JPEG</string>
+    <string name="shot_raw_and_jpeg">RAW + JPEG</string>
+    <string name="shot_three">Three photos</string>
     <string name="fault_none">No fault</string>
     <string name="fault_unplugged">Pull the cable</string>
     <string name="fault_silent">Falls silent</string>

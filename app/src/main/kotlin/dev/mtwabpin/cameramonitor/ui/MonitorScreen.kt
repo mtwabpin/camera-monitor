@@ -48,7 +48,7 @@ fun MonitorScreen(monitor: Monitor, log: AppLog) {
             } else {
                 StatusScreen(monitor, connection, onSettings = { settingsOpen = true })
             }
-            RecordingMessages(monitor)
+            Messages(monitor, showPhotos = !settingsOpen)
             if (settingsOpen) SettingsPanel(monitor, log, onClose = { settingsOpen = false })
         }
     }

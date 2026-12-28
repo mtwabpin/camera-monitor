@@ -6,10 +6,15 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import dev.mtwabpin.cameramonitor.log.AppLog
+import dev.mtwabpin.cameramonitor.photo.PhotoInbox
 import dev.mtwabpin.cameramonitor.picture.LivePicture
 import dev.mtwabpin.cameramonitor.ptp.CameraException
 import dev.mtwabpin.cameramonitor.ptp.FrameMailbox
 import dev.mtwabpin.cameramonitor.ptp.LivePictureLoop
+import dev.mtwabpin.cameramonitor.ptp.PhotoCollector
+import dev.mtwabpin.cameramonitor.ptp.PhotoState
+import dev.mtwabpin.cameramonitor.ptp.PhotoTries
+import dev.mtwabpin.cameramonitor.ptp.Property
 import dev.mtwabpin.cameramonitor.ptp.PtpTransport
 import dev.mtwabpin.cameramonitor.ptp.SonyCamera
 import dev.mtwabpin.cameramonitor.ptp.TransportDisconnected
@@ -17,6 +22,7 @@ import dev.mtwabpin.cameramonitor.ptp.TransportException
 import dev.mtwabpin.cameramonitor.record.Recorder
 import dev.mtwabpin.cameramonitor.record.RecordingOptions
 import dev.mtwabpin.cameramonitor.simulator.Fault
+import dev.mtwabpin.cameramonitor.simulator.PhotoMemory
 import dev.mtwabpin.cameramonitor.simulator.SimulatedCamera
 import dev.mtwabpin.cameramonitor.simulator.SimulatedMode
 import dev.mtwabpin.cameramonitor.usb.CameraInUse
@@ -47,7 +53,7 @@ sealed interface Connection {
     data class Refused(val response: Int) : Connection
 }
 
-data class Simulation(val mode: SimulatedMode, val fault: Fault)
+data class Simulation(val mode: SimulatedMode, val fault: Fault, val onlyToComputer: Boolean = false)
 
 /**
  * Holds the app together: looks for the camera while the app is visible, runs the connection on its own thread, and ends a recording cleanly
@@ -58,6 +64,7 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
     private val mailbox = FrameMailbox()
     val picture = LivePicture(mailbox, log)
     val recorder = Recorder(context, picture, log)
+    val photos = PhotoInbox(context, log) { settings.settings.value.savePhotos }
     private val usb = UsbCameras(context, log, this)
 
     private val mutableConnection = MutableStateFlow<Connection>(Connection.NoCamera)
@@ -67,11 +74,19 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
     /** Null while the app works with real cameras. */
     val simulation: StateFlow<Simulation?> = mutableSimulation
 
+    private val mutableOnlyToComputer = MutableStateFlow(false)
+
+    /** The camera doesn't write photos to its card, and the owner hasn't closed the caution about it during this connection. */
+    val onlyToComputer: StateFlow<Boolean> = mutableOnlyToComputer
+
     private var visible = false
     private var link: Link? = null
     private var usbDevice: UsbDevice? = null
     private var askedFor: String? = null
     @Volatile private var simulated: SimulatedCamera? = null
+
+    /** Outlives the simulated cable: a photo taken while it is out waits until it is in again. */
+    private var simulatedPhotos = PhotoMemory()
 
     /** For the shared log: how the phone keeps up, next to the lines of the USB side. */
     private val logPicture = object : Runnable {
@@ -99,7 +114,7 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
         simulation.value?.let { startSimulated(it.mode) } ?: look()
     }
 
-    /** The app is off the screen: end the recording, let go of the camera. The camera's own work isn't touched. */
+    /** The app is off the screen: end the recording, let go of the camera. A photo that is on its way still arrives. */
     fun onHidden() {
         if (!visible) return
         visible = false
@@ -148,15 +163,17 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
     fun simulate(mode: SimulatedMode = SimulatedMode.MOVIE_30P) {
         log.line("SIMULATED camera")
         disconnect()
+        simulatedPhotos = PhotoMemory()
         startSimulated(mode)
     }
 
     private fun startSimulated(mode: SimulatedMode) {
-        mutableSimulation.value = Simulation(mode, Fault.NONE)
+        mutableSimulation.value = Simulation(mode, Fault.NONE, simulatedPhotos.destination == PhotoState.TO_COMPUTER)
         // The simulated cable stays "out" until the owner puts it back, like a real one.
         connect {
             if (simulation.value?.fault == Fault.UNPLUGGED) throw TransportDisconnected()
-            SimulatedCamera(TestPictures(), mode = simulation.value?.mode ?: mode).also {
+            SimulatedCamera(TestPictures(), mode = simulation.value?.mode ?: mode, photos = simulatedPhotos).also {
+                it.photoBytesPerSecond = 20_000_000
                 it.fault = simulation.value?.fault ?: Fault.NONE
                 simulated = it
             }
@@ -164,10 +181,31 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
     }
 
     fun changeSimulation(mode: SimulatedMode? = null, fault: Fault? = null) {
-        val new = simulation.value?.let { Simulation(mode ?: it.mode, fault ?: it.fault) } ?: return
+        val new = simulation.value?.let { it.copy(mode = mode ?: it.mode, fault = fault ?: it.fault) } ?: return
         log.line("simulation: ${new.mode}, ${new.fault}")
         mutableSimulation.value = new
         simulated?.let { it.mode = new.mode; it.fault = new.fault }
+    }
+
+    fun closeCaution() {
+        mutableOnlyToComputer.value = false
+    }
+
+    /** Counts from the next connection, as on the real camera, which can't change this in PC Remote mode. */
+    fun simulateDestination(onlyToComputer: Boolean) {
+        simulatedPhotos.destination = if (onlyToComputer) PhotoState.TO_COMPUTER else PhotoState.TO_COMPUTER_AND_CARD
+        log.line("simulation: d222 is ${simulatedPhotos.destination}")
+        disconnect()
+        startSimulated(simulation.value?.mode ?: SimulatedMode.MOVIE_30P)
+    }
+
+    /** Presses the simulated camera's shutter. */
+    fun simulateShot(shot: SimulatedShot) {
+        val memory = simulatedPhotos
+        thread(name = "shutter") {
+            val taken = memory.shoot(shot.files(), System.nanoTime() + 700_000_000)
+            log.line(if (taken) "simulation: shutter, $shot" else "simulation: the camera is stuck and takes no photo")
+        }
     }
 
     fun endSimulation() {
@@ -199,19 +237,27 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
     private inner class Link(private val open: () -> PtpTransport, private var before: Thread?) : Thread("camera") {
         @Volatile private var active = true
         @Volatile private var transport: PtpTransport? = null
+        @Volatile private var collector: PhotoCollector? = null
         private var lastFailure = ""
+        private val photoTries = PhotoTries()
 
-        /** Ends soon, without waiting for it. */
+        /** Ends soon, without waiting for it. Photos that are being fetched still arrive: the camera may have no other copy. */
         fun end() {
             active = false
-            interrupt()
-            // An answer that is already on its way arrives within milliseconds; only a silent camera keeps the thread waiting.
-            main.postDelayed({ transport?.close() }, 300)
+            if (collector?.isCollecting != true) interrupt()
+            closeWhenDone(LONGEST_PHOTO_MILLIS)
+        }
+
+        /** An answer that is already on its way arrives within milliseconds; only a silent camera keeps the thread waiting. */
+        private fun closeWhenDone(patience: Long) {
+            main.postDelayed({
+                if (collector?.isCollecting == true && patience > 0) closeWhenDone(patience - CLOSE_MILLIS) else transport?.close()
+            }, CLOSE_MILLIS)
         }
 
         override fun run() {
             Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
-            uninterrupted { before?.join(5000) }
+            uninterrupted { before?.join(LONGEST_PHOTO_MILLIS + 1000) }
             before = null
             while (active) {
                 val outcome = once()
@@ -237,15 +283,18 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
                 transport = opened
                 camera = SonyCamera(opened, log)
                 camera.connect()
-                logProperties(camera)
+                val onlyToComputer = logProperties(camera) == PhotoState.TO_COMPUTER
                 main.post {
                     if (!active) return@post
+                    mutableOnlyToComputer.value = onlyToComputer
                     mutableConnection.value = Connection.Live
                     main.removeCallbacks(logPicture)
                     main.postDelayed(logPicture, 5_000)
                 }
                 lastFailure = ""
-                LivePictureLoop(camera, mailbox, log).run { active }
+                val collector = PhotoCollector(camera, photos, log, photoTries).also { collector = it }
+                LivePictureLoop(camera, mailbox, log, collector).run { active }
+                uninterrupted { collector.finish(LAST_PHOTO_MILLIS) }
                 Connection.NoCamera
             } catch (e: Exception) {
                 report(e)
@@ -258,19 +307,23 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
                     else -> throw e
                 }
             } finally {
+                collector = null
                 uninterrupted { camera?.close() ?: transport?.close() }
                 transport = null
             }
         }
 
-        /** For the log only: a camera that refuses this can still show pictures. */
-        private fun logProperties(camera: SonyCamera) = try {
+        /** A camera that refuses this can still show pictures. Returns where photos go, if the camera says so. */
+        private fun logProperties(camera: SonyCamera): Int? = try {
             val values = camera.properties().associate { it.code to it.current }
             log.line("properties: ${values.size}, exposure program ${values[0x500e]?.toString(16)}, battery ${values[0xd218]} %, " +
-                "movie recording ${values[0xd21d]}, live view ${values[0xd221]}")
+                "movie recording ${values[0xd21d]}, live view ${values[0xd221]}, " +
+                "photos waiting ${values[Property.PHOTOS_IN_MEMORY]?.toString(16)}, photos go to ${values[Property.SAVE_DESTINATION]}")
+            values[Property.SAVE_DESTINATION]?.toInt()
         } catch (e: CameraException) {
             if (e is CameraException.Gone) throw e
             log.line("properties: ${e.message}")
+            null
         }
 
         /** The same failure again and again is one line. */
@@ -287,5 +340,14 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
             try { block() } catch (_: InterruptedException) { }
             if (was) interrupt()
         }
+    }
+
+    private companion object {
+        const val CLOSE_MILLIS = 300L
+        /** Enough for a burst. A camera that falls silent ends it earlier. */
+        const val LONGEST_PHOTO_MILLIS = 30_000L
+
+        /** How long to wait for a photo that the camera is still working on when the app is left. */
+        const val LAST_PHOTO_MILLIS = 5_000L
     }
 }

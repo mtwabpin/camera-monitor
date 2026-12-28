@@ -9,6 +9,9 @@ data class Settings(
     val showNumbers: Boolean = true,
     val sound: Boolean = true,
 
+    /** Off: photos are only taken out of the camera, so that it doesn't hang, and stay on its card. */
+    val savePhotos: Boolean = true,
+
     /** Positive: the sound comes later in the recording. */
     val soundShiftMillis: Int = 0,
 )
@@ -19,6 +22,7 @@ class SettingsStore(context: Context) {
         MutableStateFlow(Settings(
             showNumbers = stored.getBoolean("showNumbers", default.showNumbers),
             sound = stored.getBoolean("sound", default.sound),
+            savePhotos = stored.getBoolean("savePhotos", default.savePhotos),
             soundShiftMillis = stored.getInt("soundShiftMillis", default.soundShiftMillis),
         ))
     }
@@ -30,6 +34,7 @@ class SettingsStore(context: Context) {
         stored.edit {
             putBoolean("showNumbers", new.showNumbers)
             putBoolean("sound", new.sound)
+            putBoolean("savePhotos", new.savePhotos)
             putInt("soundShiftMillis", new.soundShiftMillis)
         }
     }

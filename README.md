@@ -11,12 +11,13 @@ The protocol was learned by reading [libgphoto2](https://github.com/gphoto/libgp
 The app uses AndroidX, Jetpack Compose, Media3 and Kotlin coroutines (Apache 2.0).
 
 ## State of drop 1 (28 Dec 2026)
-**Only simulated so far:** emulator with Android 16 and the simulated camera. USB on a phone, a phone's own video encoder and the real camera with
-this app are untested. The emulator has no USB host, so `UsbTransport` and the questions for access have never run.
+**With the real camera:** the owner reports that the live picture works on a phone (Android 17) with the a6600. There are no numbers from it yet.
+Taking a photo made the camera hang, because the app didn't fetch it. The app now does, but **that has only run with the simulated camera** in an
+emulator with Android 16. What it assumes about the camera is in [MEASUREMENTS.md](docs/a6600/MEASUREMENTS.md).
 
 | Tested in the emulator | Result |
 |---|---|
-| Unit tests | 149 pass (ptp 75, simulator 70, app 4) |
+| Unit tests | 176 pass (ptp 94, simulator 78, app 4) |
 | Instrumented tests of picture and recorder | 8 pass |
 | Live picture, both shapes, portrait and landscape | 15/s and 30/s, about 6 ms from the cable to the screen |
 | Recording at 15/s, three times | no picture missing, sound as long as the picture |
@@ -27,6 +28,12 @@ this app are untested. The emulator has no USB host, so `UsbTransport` and the q
 | Rotation and change of the camera mode while recording | one file, the new shape with black bars |
 | No microphone permission | recorded without sound |
 | Silent camera, half an answer, damaged pictures | plain message, recovers by itself |
+| One JPEG, RAW+JPEG (25 MB), three photos at once | all in the gallery, camera free, live picture stands still while a file arrives |
+| Photo that already waits when the app connects | fetched at once |
+| RAW+JPEG while recording | picture pauses for 1.3 s (the simulated cable carries 20 MB/s), sound without a gap |
+| App left during a photo, or right after the shutter | photo still arrives |
+| Cable out in the middle of a photo | the part is kept as "_incomplete", the whole photo is fetched after plugging in |
+| Phone's storage full | photo is read and dropped, so that the camera gets free; message says whether the card has it |
 
 Known limits: a recording ends when the app is left. Each file has 4 MB reserved for its index. If the app is killed after more than about an hour of
 recording, up to a fifth of it can be lost. Whether sound and picture match has not been measured.

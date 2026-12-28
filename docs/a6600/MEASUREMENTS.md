@@ -31,3 +31,21 @@ Not measured: 24p, 4K, recording to the card at 60p, other photo modes, the phon
   31 KB, while the transfer time fits about 150 KB. Not proven, and what the filling holds is unknown; the app writes it into its log.
 - `properties-movie-mode.txt`: the same properties, decoded by gphoto2, in Movie mode.
 - `../../tools/lv.c`: the reader used for the numbers (libusb, Linux). It shows the whole start sequence.
+
+## Photos: what is known and what is guessed
+Known from the owner's camera: it hung with a progress bar after a photo ("Writing To Memory Card, Unable to update") while the app of drop 1 was
+connected, which didn't fetch photos. d222 (Still Img. Save Dest.) offers 1 (PC Only) and 17 (PC+Camera) and nothing else.
+
+From comments in libgphoto2 and AlphaWire about Sony cameras in general, **not tried on the a6600**:
+- d215 counts the waiting files, and its highest bit says that they can be fetched with 0x1008 and 0x1009 on handle 0xffffc001. Doing that earlier
+  can crash the camera or make the number go below zero. So the app only believes 0x8001 to 0x83e8.
+- Reading the photo frees the camera's memory; there is no delete. d215 is only reliable when all properties are read (0x9209).
+- Pulling the cable empties that memory, switching the camera off doesn't.
+
+Pure guesses:
+- Whether d215 counts files or photos with RAW+JPEG. The app works with both.
+- Whether d215 can show the old number for a moment after a photo was fetched. The app asks a second time 0.1 s later when the number didn't change.
+- What the live picture answers during a long exposure or while the camera saves. The app is patient for 3 s, or for 40 s once d215 isn't 0.
+- Whether the camera hangs with a photo that is taken after CloseSession while the cable stays in, and whether a new session gets that photo.
+- Whether a burst can fill the camera's memory faster than the phone empties it; the camera should then slow down by itself.
+- How much reading all properties three times a second slows the live picture. The log says how long each reading takes.

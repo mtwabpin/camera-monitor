@@ -11,11 +11,14 @@ The protocol was learned by reading [libgphoto2](https://github.com/gphoto/libgp
 The app uses AndroidX, Jetpack Compose, Media3 and Kotlin coroutines (Apache 2.0).
 
 ## State of drop 1 (28 Dec 2026)
-**With the real camera:** the owner reports that the live picture works on a phone (Android 17) with the a6600. There are no numbers from it yet.
-Taking a photo made the camera hang, because the app didn't fetch it. The app now does, but **that has only run with the simulated camera** in an
-emulator with Android 16. What it assumes about the camera is in [MEASUREMENTS.md](docs/a6600/MEASUREMENTS.md).
+**With the real camera:** the owner reports that the live picture works on a phone (Android 17) with the a6600. With the first version the camera
+hung after a photo, because the app didn't fetch it. Version 0.1.1 fetches it, and the owner reports that this problem is solved. There is no log and
+there are no numbers from the phone yet. RAW, bursts, long exposures, photos while recording and photos while the app is in the background **aren't
+confirmed with the real camera**. What the app still assumes about the camera is in [MEASUREMENTS.md](docs/a6600/MEASUREMENTS.md).
 
-| Tested in the emulator | Result |
+Everything in this table ran with the **simulated** camera, in an emulator with Android 16; the unit tests ran on a computer:
+
+| Tested with the simulated camera | Result |
 |---|---|
 | Unit tests | 180 pass (ptp 98, simulator 78, app 4) |
 | Instrumented tests of picture and recorder | 8 pass |
@@ -35,5 +38,6 @@ emulator with Android 16. What it assumes about the camera is in [MEASUREMENTS.m
 | Cable out in the middle of a photo | the part is kept as "_incomplete", the whole photo is fetched after plugging in |
 | Phone's storage full | photo is read and dropped, so that the camera gets free; message says whether the card has it |
 
-Known limits: a recording ends when the app is left. Each file has 4 MB reserved for its index. If the app is killed after more than about an hour of
-recording, up to a fifth of it can be lost. Whether sound and picture match has not been measured.
+Known limits: a recording ends when the app is left. A photo taken while the app is in the background or closed can't be fetched before the app is
+opened again; whether the camera hangs until then isn't known. Each file has 4 MB reserved for its index. If the app is killed after more than about
+an hour of recording, up to a fifth of it can be lost. Whether sound and picture match has not been measured.

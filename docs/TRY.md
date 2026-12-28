@@ -3,8 +3,9 @@
 > **Never switch the camera off or take its battery out while the lamp for the memory card (access lamp) is lit.** That can damage the photos on
 > the card. If the camera hangs: wait until the lamp is dark, pull the cable, and only then switch the camera off.
 
-The live picture works with the real camera (reported by the owner, 28 Dec 2026). **New and not yet tried with a real camera: fetching photos.**
-In PC Remote mode the camera hands every photo to the phone and hangs until the phone has taken it. The app now takes each photo and saves it in
+With the real camera, the live picture works and the camera no longer hangs after a photo (version 0.1.1; both reported by the owner, 28 Dec 2026).
+**Which of the photo steps below were done isn't known, so all but a simple photo count as not yet tried.**
+In PC Remote mode the camera hands every photo to the phone and hangs until the phone has taken it. The app takes each photo and saves it in
 Pictures/Camera Monitor. This empties the part of the camera's memory where the photo waits; the app doesn't touch the card or the settings.
 
 ## Before

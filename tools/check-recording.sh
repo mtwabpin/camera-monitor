@@ -6,10 +6,10 @@ set -euo pipefail
 f=$1; rate=${2:-15}
 ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,sample_rate,channels,start_time,duration,nb_frames:format=duration \
   -of compact=p=0 "$f"
-errors=$(ffmpeg -v error -i "$f" -f null - 2>&1 | wc -l); echo "decoding errors: $errors"
+errors=$(ffmpeg -v error -i "$f" -fps_mode passthrough -enc_time_base:v demux -f null - 2>&1 | wc -l); echo "decoding errors: $errors"
 paste -d' ' \
   <(ffprobe -v error -select_streams v -show_entries frame=pts_time -of csv=p=0 "$f" | tr -d ',') \
-  <(ffmpeg -v error -i "$f" -fps_mode passthrough -vf "crop=576:12:32:ih-18,scale=18:1:flags=area,format=gray" -f rawvideo - | od -An -v -tu1 -w18) |
+  <(ffmpeg -v error -i "$f" -fps_mode passthrough -enc_time_base:v demux -vf "crop=576:12:32:ih-18,scale=18:1:flags=area,format=gray" -f rawvideo - | od -An -v -tu1 -w18) |
 awk -v rate="$rate" '
   { frames++
     if ($2 < 128 || $19 > 127) { unread++; next }

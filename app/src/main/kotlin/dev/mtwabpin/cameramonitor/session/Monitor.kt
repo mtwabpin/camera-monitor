@@ -25,6 +25,7 @@ import dev.mtwabpin.cameramonitor.usb.UsbCameras
 import dev.mtwabpin.cameramonitor.usb.UsbTransport
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.util.Locale
 import kotlin.concurrent.thread
 
 /** Where the connection stands, in terms of what the owner sees and can do. */
@@ -70,6 +71,19 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
     private var link: Link? = null
     private var usbDevice: UsbDevice? = null
     @Volatile private var simulated: SimulatedCamera? = null
+
+    /** For the shared log: how the phone keeps up, next to the lines of the USB side. */
+    private val logPicture = object : Runnable {
+        private var skippedBefore = 0L
+
+        override fun run() {
+            val now = picture.stats.value
+            log.line("screen: %dx%d, %.1f/s, %d skipped, %d broken, %.0f ms from the cable to the screen".format(
+                Locale.ROOT, now.width, now.height, now.picturesPerSecond, now.skipped - skippedBefore, now.broken, now.drawMillis))
+            skippedBefore = now.skipped
+            main.postDelayed(this, 10_000)
+        }
+    }
 
     init {
         thread(name = "recover", priority = Thread.MIN_PRIORITY) { recorder.recoverUnfinished() }
@@ -170,6 +184,7 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
     }
 
     private fun disconnect() {
+        main.removeCallbacks(logPicture)
         recorder.stop()
         link?.end()
         link = null
@@ -200,6 +215,7 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
                 if (!active) break
                 main.post {
                     if (!active) return@post
+                    main.removeCallbacks(logPicture)
                     recorder.stop()
                     picture.clear()
                     mutableConnection.value = outcome
@@ -218,7 +234,12 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
                 camera = SonyCamera(opened, log)
                 camera.connect()
                 logProperties(camera)
-                main.post { if (active) mutableConnection.value = Connection.Live }
+                main.post {
+                    if (!active) return@post
+                    mutableConnection.value = Connection.Live
+                    main.removeCallbacks(logPicture)
+                    main.postDelayed(logPicture, 5_000)
+                }
                 lastFailure = ""
                 LivePictureLoop(camera, mailbox, log).run { active }
                 Connection.NoCamera

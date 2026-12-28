@@ -19,6 +19,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
+    // Compressed code: the APK travels to the phone by chat, which takes at most 30 MB.
+    packaging { dex { useLegacyPackaging = true } }
 }
 
 dependencies {

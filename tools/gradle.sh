@@ -11,9 +11,8 @@ exec flock -o "${XDG_RUNTIME_DIR:-/tmp}/camera-monitor-gradle.lock" bash -c '
   for i in $(seq 30); do
     mb=$(awk "/MemAvailable/ {print int(\$2/1024)}" /proc/meminfo)
     [ "$mb" -ge 6144 ] && exec ./gradlew --console=plain "$@"
-    # Our own daemon is idle now, because we hold the lock. It is known by our JDK; never use "gradlew --stop", which also stops the
-    # daemons of other projects.
-    [ "$i" = 1 ] && pkill -u "$(id -u)" -f "^$JAVA_HOME/bin/java .*org.gradle.launcher.daemon.bootstrap.GradleDaemon" || true
+    # Our own daemon is idle now, because we hold the lock.
+    [ "$i" = 1 ] && tools/end-idle-daemon.sh
     sleep 2
   done
   echo "Not built: only $mb MB of memory are available, 6144 are needed." >&2; exit 75' gradle "$@"

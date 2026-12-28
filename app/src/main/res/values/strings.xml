@@ -1,4 +1,79 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Camera Monitor</string>
+
+    <string name="no_camera_title">Plug in the camera</string>
+    <string name="no_camera_1">Camera: MENU, Network, Ctrl w/ Smartphone: Off.</string>
+    <string name="no_camera_2">Camera: MENU, Setup, USB Connection: PC Remote.</string>
+    <string name="no_camera_3">Switch the camera on and connect it with a USB cable that carries data. Many charging cables don\'t.</string>
+    <string name="no_camera_4">Still nothing? Some phones have a setting named OTG that must be on. Also try the plug the other way round.</string>
+
+    <string name="charging_title">The camera is only charging</string>
+    <string name="charging_1">Switch the camera on.</string>
+    <string name="charging_2">If it is on: set MENU, Setup, USB Connection to PC Remote, then unplug the cable and plug it in again.</string>
+
+    <string name="files_title">The camera is in file transfer mode</string>
+    <string name="files_1">Camera: MENU, Setup, USB Connection: PC Remote.</string>
+    <string name="files_2">Camera: MENU, Network, Ctrl w/ Smartphone: Off.</string>
+    <string name="files_3">Unplug the cable and plug it in again.</string>
+
+    <string name="access_title">Allow access to the camera</string>
+    <string name="access_1">Android asks whether this app may use the camera. Tap OK.</string>
+    <string name="refused_access_title">The app may not use the camera</string>
+    <string name="refused_access_1">Without access there is no picture. Tap \"Ask again\" and then OK.</string>
+    <string name="ask_again">Ask again</string>
+
+    <string name="connecting_title">Connecting…</string>
+
+    <string name="no_answer_title">The camera doesn\'t answer</string>
+    <string name="no_answer_1">The app keeps trying. If nothing changes, unplug the cable, switch the camera off and on, and plug it in again.</string>
+    <string name="in_use_title">Another app is using the camera</string>
+    <string name="in_use_1">Close other camera or file apps, then unplug the cable and plug it in again.</string>
+    <string name="refused_title">The camera refuses remote control</string>
+    <string name="refused_1">Camera: MENU, Setup, USB Connection: PC Remote. Then unplug the cable and plug it in again.</string>
+    <string name="refused_2">Answer of the camera: %1$s</string>
+    <string name="no_host_title">This phone can\'t use USB devices</string>
+    <string name="no_host_1">The phone doesn\'t offer USB host mode, so no camera can be connected to it. You can still look at the simulated camera.</string>
+
+    <string name="try_simulated">Try without a camera</string>
+    <string name="end_simulated">End the simulation</string>
+    <string name="simulated_unplugged_title">Simulated: the cable is out</string>
+    <string name="simulated_plug_in">Plug it in again</string>
+    <string name="simulated">Simulated camera</string>
+
+    <string name="numbers">%1$d×%2$d  ·  %3$.1f/s</string>
+    <string name="stale">No new picture for %1$d s</string>
+    <string name="waiting">Waiting for the first picture</string>
+    <string name="record">Start recording</string>
+    <string name="stop">Stop recording</string>
+    <string name="saving">Saving…</string>
+    <string name="recording_silent">without sound</string>
+    <string name="saved">Saved in Movies/Camera Monitor, %1$s</string>
+    <string name="open">Open</string>
+    <string name="problem_no_picture">Nothing recorded: there was no picture.</string>
+    <string name="problem_no_encoder">This phone couldn\'t start the video encoder. Nothing was recorded.</string>
+    <string name="problem_no_space">The phone\'s storage is full. The recording ended.</string>
+    <string name="problem_write_failed">The recording ended because it couldn\'t be written.</string>
+
+    <string name="settings">Settings</string>
+    <string name="close">Close</string>
+    <string name="show_numbers">Show size and pictures per second</string>
+    <string name="record_sound">Record sound with the phone\'s microphone</string>
+    <string name="sound_shift">Shift the sound</string>
+    <string name="sound_in_place">Not shifted</string>
+    <string name="sound_later">%1$d ms later</string>
+    <string name="sound_earlier">%1$d ms earlier</string>
+    <string name="sound_shift_help">If you hear a clap before you see it in a recording, shift the sound later. Counts from the next recording.</string>
+    <string name="less">Earlier</string>
+    <string name="more">Later</string>
+    <string name="share_log">Share the log</string>
+    <string name="share_log_help">For finding errors. It holds device names, answers of the camera and rates, but no pictures and no serial numbers.</string>
+    <string name="mode_movie_30p">Movie 30p: 15/s</string>
+    <string name="mode_movie_60p">Movie 60p: 20/s</string>
+    <string name="mode_photo">Photo: 30/s</string>
+    <string name="fault_none">No fault</string>
+    <string name="fault_unplugged">Pull the cable</string>
+    <string name="fault_silent">Falls silent</string>
+    <string name="fault_half_answer">Half a picture</string>
+    <string name="fault_broken_jpeg">Damaged pictures</string>
 </resources>

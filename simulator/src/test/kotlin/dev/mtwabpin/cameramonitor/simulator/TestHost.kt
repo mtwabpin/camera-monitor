@@ -13,33 +13,65 @@ class FakeClock(@Volatile var nanos: Long = 5_000_000_000L) : () -> Long {
     }
 }
 
-/** No real picture: FFD8, a comment with number, size and time, filling, FFD9. [size] decides how many bytes there are in all. */
-class MarkedPictures(private val size: (Long) -> Int = { 20_000 + (it % 7).toInt() * 333 }) : PictureSource {
+/**
+ * No real pictures, but built like a JPEG: start, a comment with number, size, time and an end mark that doesn't count, frame and scan headers,
+ * made-up scan data with escaped FFs and restart marks, end. [size] decides how many bytes there are in all, at least 60.
+ */
+class MarkedPictures(val size: (Long) -> Int = { 20_000 + (it % 7).toInt() * 333 }) : PictureSource {
     override fun jpeg(width: Int, height: Int, number: Long, elapsedMillis: Long): ByteArray {
-        val bytes = ByteArray(size(number)) { (it % 100).toByte() }
-        bytes[0] = 0xff.toByte()
-        bytes[1] = 0xd8.toByte()
-        bytes[2] = 0xff.toByte()
-        bytes[3] = 0xfe.toByte()
-        bytes.putU32(4, number)
-        bytes.putU16(8, width)
-        bytes.putU16(10, height)
-        bytes.putU32(12, elapsedMillis)
-        bytes[bytes.size - 2] = 0xff.toByte()
-        bytes[bytes.size - 1] = 0xd9.toByte()
+        val bytes = ByteArray(size(number)) { ((it + number) % 100).toByte() }
+        var at = 0
+        fun put(vararg values: Int) = values.forEach { bytes[at++] = it.toByte() }
+        put(0xff, 0xd8, 0xff, 0xfe, 0, 16)
+        bytes.putU32(at, number)
+        bytes.putU16(at + 4, width)
+        bytes.putU16(at + 6, height)
+        bytes.putU32(at + 8, elapsedMillis)
+        at += 12
+        put(0xff, 0xd9)
+        put(0xff, 0xc0, 0, 17, 8, height shr 8, height, width shr 8, width, 3, 1, 0x21, 0, 2, 0x11, 1, 3, 0x11, 1)
+        put(0xff, 0xda, 0, 12, 3, 1, 0, 2, 0x11, 3, 0x11, 0, 63, 0)
+        for (i in at + 100 until bytes.size - 4 step 1000) {
+            bytes[i] = 0xff.toByte()
+            bytes[i + 1] = if (i % 2000 < 1000) 0 else 0xd3.toByte()
+        }
+        at = bytes.size - 2
+        put(0xff, 0xd9)
         return bytes
     }
 }
 
 class Answer(val code: Int, val data: ByteArray?)
 
-class Picture(val jpeg: ByteArray) {
-    val number get() = jpeg.u32(4)
-    val width get() = jpeg.u16(8)
-    val height get() = jpeg.u16(10)
-    val elapsedMillis get() = jpeg.u32(12)
-    val startsRight get() = jpeg[0] == 0xff.toByte() && jpeg[1] == 0xd8.toByte()
-    val endsRight get() = jpeg[jpeg.size - 2] == 0xff.toByte() && jpeg[jpeg.size - 1] == 0xd9.toByte()
+/** What the camera sent from the JPEG's start on. */
+class Picture(private val content: ByteArray) {
+    private val length = jpegLength()
+
+    /** Up to the picture's own end mark; everything when it has none. */
+    val jpeg: ByteArray = content.copyOf(length ?: content.size)
+    val filling: ByteArray get() = content.copyOfRange(jpeg.size, content.size)
+    val number get() = jpeg.u32(6)
+    val width get() = jpeg.u16(10)
+    val height get() = jpeg.u16(12)
+    val elapsedMillis get() = jpeg.u32(14)
+    val startsRight get() = isMark(0, 0xd8)
+    val endsRight get() = length != null
+
+    private fun isMark(at: Int, mark: Int) = content[at] == 0xff.toByte() && content[at + 1] == mark.toByte()
+
+    /** Goes from mark to mark, so that an FFD9 inside a comment or behind the end doesn't count. */
+    private fun jpegLength(): Int? {
+        var at = 2
+        while (at + 2 <= content.size) {
+            if (isMark(at, 0xd9)) return at + 2
+            if (at + 4 > content.size || content[at] != 0xff.toByte()) return null
+            val isScan = isMark(at, 0xda)
+            at += 2 + (content[at + 2].toInt() and 0xff) * 256 + (content[at + 3].toInt() and 0xff)
+            if (!isScan) continue
+            while (at + 1 < content.size && !(content[at] == 0xff.toByte() && !isMark(at, 0) && (0xd0..0xd7).none { isMark(at, it) })) at++
+        }
+        return null
+    }
 }
 
 /** The computer's side of the cable, as in tools/lv.c. Reads [part] bytes at a time. */
@@ -97,7 +129,7 @@ class TestHost(val transport: PtpTransport, private val part: Int = 1 shl 20) {
 
     fun askPicture() = ask(Operation.GET_OBJECT, LIVE_PICTURE_HANDLE)
 
-    /** The newest picture, or null when it is too early. */
+    /** The newest picture, or null when it is too early. Checks that offset and size in the header fit the data. */
     fun picture(): Picture? {
         val answer = askPicture()
         if (answer.code == 0x200f) {

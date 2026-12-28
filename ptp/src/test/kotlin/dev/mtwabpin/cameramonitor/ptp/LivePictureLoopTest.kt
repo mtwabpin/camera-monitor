@@ -24,7 +24,7 @@ class LivePictureLoopTest {
     private val now get() = clock.millis - begin
 
     /** The a6600: always only the newest picture, and "too early" when that was already fetched. */
-    private val camera = a6600 {
+    private val pictureCamera = a6600 {
         asks++
         val newest = ready.binarySearch(now).let { if (it >= 0) it + 1 else -it - 1 }
         if (newest <= sent) {
@@ -55,7 +55,7 @@ class LivePictureLoopTest {
 
     /** Runs until all pictures are over. Android's sleeps take a little longer than asked for, so these do too. */
     private fun run() {
-        val live = FakeUsb(clock, camera = camera).connected()
+        val live = FakeUsb(clock, camera = pictureCamera).connected()
         LivePictureLoop(live, mailbox, log) { clock.advance(it + 0.15) }.run { now < ready.last() + 5 }
     }
 
@@ -138,7 +138,7 @@ class LivePictureLoopTest {
         run()
         assertEquals(60, mailbox.published)
         assertEquals(59, mailbox.skipped)
-        assertEquals(60, mailbox.take(0)?.number)
+        assertEquals(60L, mailbox.take(0)?.number)
         // The loop's own frame is back: two are free, the third was just taken.
         assertTrue(List(2) { mailbox.frameToFill() }.all { it.number > 0 })
     }
@@ -168,7 +168,7 @@ class LivePictureLoopTest {
     fun `repeated silence is an error, a short one is not`() {
         pictures(20, 100.0)
         var silent = 0
-        val live = FakeUsb(clock, camera = { if (it.code == Operation.GET_OBJECT && silent > 0) silent-- else camera(it) }).connected()
+        val live = FakeUsb(clock, camera = { if (it.code == Operation.GET_OBJECT && silent > 0) silent-- else pictureCamera(it) }).connected()
         val loop = LivePictureLoop(live, mailbox, log) { clock.advance(it.toDouble()) }
         // Three lost answers: one question that failed twice, and one that worked at the second try.
         var wasSilent = false
@@ -191,7 +191,7 @@ class LivePictureLoopTest {
     @Test
     fun `an unplugged cable ends the loop`() {
         pictures(20, 100.0)
-        val usb = FakeUsb(clock, camera = camera)
+        val usb = FakeUsb(clock, camera = pictureCamera)
         val loop = LivePictureLoop(usb.connected(), mailbox, log) {
             clock.advance(it.toDouble())
             if (now > 1000) usb.isUnplugged = true
@@ -204,7 +204,7 @@ class LivePictureLoopTest {
     fun `refusals are fine for a moment only`() {
         pictures(20, 100.0)
         var refusal = 0
-        val live = FakeUsb(clock, camera = { if (it.code == Operation.GET_OBJECT && refusal != 0) answer(it, refusal) else camera(it) }).connected()
+        val live = FakeUsb(clock, camera = { if (it.code == Operation.GET_OBJECT && refusal != 0) answer(it, refusal) else pictureCamera(it) }).connected()
         val loop = LivePictureLoop(live, mailbox, log) { clock.advance(it.toDouble()) }
         loop.run {
             refusal = if (now in 1000.0..2000.0) 0x2019 else 0
@@ -222,7 +222,7 @@ class LivePictureLoopTest {
     @Test
     fun `an interruption ends the loop`() {
         pictures(20, 1.0)
-        val live = FakeUsb(clock, camera = camera).connected()
+        val live = FakeUsb(clock, camera = pictureCamera).connected()
         LivePictureLoop(live, mailbox, log) { throw InterruptedException() }.run { true }
         assertTrue(Thread.interrupted())
     }

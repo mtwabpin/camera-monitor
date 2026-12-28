@@ -37,20 +37,26 @@ class PropertyTest {
         assertEquals("", log.toString())
     }
 
+    private fun differing(isSame: (SonyProperty, Line) -> Boolean) =
+        movieMode.filter { (code, line) -> !isSame(saved.getValue(code), line) }.keys.joinToString(" ") { "%04x".format(it) }
+
     @Test
-    fun `codes, types and allowed values are those that gphoto2 found`() {
+    fun `codes and types are those that gphoto2 found`() {
         assertEquals(movieMode.keys, saved.keys)
-        for ((code, line) in movieMode) {
-            val name = "%04x".format(code)
-            assertEquals(name, line.type, saved.getValue(code).dataType)
-            assertEquals(name, line.allowed, saved.getValue(code).allowed)
-        }
+        assertEquals("", differing { ours, line -> ours.dataType == line.type })
+    }
+
+    @Test
+    fun `allowed values are those that gphoto2 found, except where the mode decides`() {
+        // File formats, focus modes, drive modes, picture effects and focus areas that the Auto mode doesn't offer, or only it.
+        assertEquals("5004 500a 5013 d21b d22c", differing { ours, line -> ours.allowed == line.allowed })
     }
 
     @Test
     fun `writable means what gphoto2 says, except where the mode decides`() {
-        val differs = movieMode.filter { (code, line) -> saved.getValue(code).writable != line.writable }.keys.map { "%04x".format(it) }
-        assertEquals("", differs.joinToString())
+        // The saved answer is from the Auto mode, where the camera chooses these itself: white balance, focus, metering, flash, exposure
+        // compensation twice, DRO, ISO and picture effect.
+        assertEquals("5005 500a 500b 500c 5010 d200 d201 d21e d21b", differing { ours, line -> ours.writable == line.writable })
     }
 
     @Test
@@ -60,7 +66,7 @@ class PropertyTest {
         assertEquals("battery, with a sign", SonyProperty(0xd218, 1, false, false, 82, Allowed.Range(-1, 100, 1)), saved.getValue(0xd218))
         assertEquals("a button", SonyProperty(0xd2c1, 4, true, true, 1, Allowed.Choices(listOf(1, 2))), saved.getValue(0xd2c1))
         assertEquals("the last one", SonyProperty(0xd2d1, 3, true, true, 0, Allowed.Range(-7, 7, 1)), saved.getValue(0xd2d1))
-        assertEquals("the biggest number stays positive", 0xffffffffL, saved.getValue(0xd214).current)
+        assertEquals("the biggest number stays positive", Allowed.Range(0, 0xffffffffL, 1), saved.getValue(0xd20d).allowed)
     }
 
     private val first = bytesOf("0450 0200 01 01 02 03 02 0200 02 03")

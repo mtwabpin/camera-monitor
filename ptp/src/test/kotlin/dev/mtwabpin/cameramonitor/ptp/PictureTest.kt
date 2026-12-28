@@ -190,6 +190,39 @@ class PictureTest {
     }
 
     @Test
+    fun `without any end mark the pictures count with their full size`() {
+        val pictures = List(3) { jpeg(20_480, it).also { bytes -> bytesOf("00112233445566778899aabbccddeeff").copyInto(bytes, 20_464) } }
+        var data = livePicture(pictures[0])
+        connect(FakeUsb(camera = a6600 { data }))
+        log.all.clear()
+        for ((i, picture) in pictures.withIndex()) {
+            data = livePicture(picture)
+            assertEquals(LiveResult.NEW, camera.nextPicture(frame))
+            assertArrayEquals(picture, frame.content())
+            assertEquals(i + 1L, frame.number)
+            assertEquals(LiveResult.REPEATED, camera.nextPicture(frame))
+        }
+        val expected = "live picture: no end mark in 20480 bytes, the last are 00 11 22 33 44 55 66 77 88 99 aa bb cc dd ee ff"
+        assertEquals("logged once", listOf(expected), log.all)
+    }
+
+    @Test
+    fun `after the first end mark a picture without one is broken`() {
+        val without = livePicture(jpeg(20_000, 1).copyOf(19_998) + ByteArray(2) { 1 })
+        var data = without
+        connect(FakeUsb(camera = a6600 { data }))
+        assertEquals("none seen yet", LiveResult.NEW, camera.nextPicture(frame))
+        data = livePicture(jpeg(20_000, 2))
+        assertEquals("the first one", LiveResult.NEW, camera.nextPicture(frame))
+        data = without
+        assertEquals("missing now", LiveResult.BROKEN, camera.nextPicture(frame))
+        assertEquals(0, frame.length)
+        data = livePicture(jpeg(20_000, 3))
+        assertEquals(LiveResult.NEW, camera.nextPicture(frame))
+        assertEquals(3, frame.number)
+    }
+
+    @Test
     fun `less data than announced`() {
         val usb = connectThen {
             send(container(2, it.code, it.transaction, livePicture(jpeg(9_000)), length = 5_000_000))

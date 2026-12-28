@@ -49,6 +49,10 @@ class SonyCamera(
     private var lastCrc = 0L
     private var lastLength = 0
 
+    /** Whether this camera ends its JPEGs with FFD9. Not measured on the a6600, so it only counts after it was seen once. */
+    private var sendsEndMark = false
+    private var hasLoggedEnd = false
+
     /** The start sequence of tools/lv.c. Afterwards [nextPicture] works. */
     @Throws(CameraException::class)
     fun connect() {
@@ -129,8 +133,18 @@ class SonyCamera(
         if (offset < 8 || size < 4 || offset + size > connection.dataLength) return LiveResult.BROKEN
         val first = data + offset.toInt()
         if (bytes[first] != 0xff.toByte() || bytes[first + 1] != 0xd8.toByte()) return LiveResult.BROKEN
-        val length = endOfJpeg(bytes, first + 2, first + size.toInt()) - first
-        if (length < 0) return LiveResult.BROKEN
+        val until = first + size.toInt()
+        val end = endOfJpeg(bytes, first + 2, until)
+        if (end >= 0) {
+            sendsEndMark = true
+        } else if (sendsEndMark) {
+            return LiveResult.BROKEN
+        } else if (!hasLoggedEnd) {
+            hasLoggedEnd = true
+            val last = (maxOf(first, until - 16) until until).joinToString(" ") { "%02x".format(bytes[it]) }
+            log.line("live picture: no end mark in $size bytes, the last are $last")
+        }
+        val length = (if (end >= 0) end else until) - first
 
         into.offset = first
         into.length = length

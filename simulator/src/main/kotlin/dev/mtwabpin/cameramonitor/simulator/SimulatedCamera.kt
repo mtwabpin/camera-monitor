@@ -1,6 +1,16 @@
 package dev.mtwabpin.cameramonitor.simulator
 
+import dev.mtwabpin.cameramonitor.ptp.ContainerType
+import dev.mtwabpin.cameramonitor.ptp.LIVE_PICTURE_HANDLE
+import dev.mtwabpin.cameramonitor.ptp.Operation
 import dev.mtwabpin.cameramonitor.ptp.PtpTransport
+import dev.mtwabpin.cameramonitor.ptp.Response
+import dev.mtwabpin.cameramonitor.ptp.TransportDisconnected
+import dev.mtwabpin.cameramonitor.ptp.TransportException
+import dev.mtwabpin.cameramonitor.ptp.TransportTimeout
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /** Draws the test pictures. On Android with Canvas, in tests with ImageIO. */
 fun interface PictureSource {
@@ -31,15 +41,341 @@ enum class Fault {
     BROKEN_JPEG,
 }
 
-/** Answers like the owner's a6600, at the transport level. [mode] and [fault] can change at any time from any thread. */
+/**
+ * Answers like the owner's a6600, at the transport level. [mode] and [fault] can change at any time from any thread.
+ *
+ * Measured on the real camera: the start sequence, the saved answers, "too early" (0x200f), sizes and rates. Assumed, because nobody tried it on
+ * the camera: the codes for wrong commands (from the PTP standard), the 8 zero bytes that 0x9201 sends, and that a container with a wrong
+ * length or type stalls the endpoints until [clearHalt].
+ *
+ * After [Fault.UNPLUGGED] or [close] it stays disconnected, as an open USB device does: plugging in again means a new object. After
+ * [Fault.SILENT] and [Fault.HALF_ANSWER] it goes back to work with [Fault.NONE] and a new OpenSession.
+ */
 class SimulatedCamera(
     private val pictures: PictureSource,
-    @Volatile var mode: SimulatedMode = SimulatedMode.MOVIE_30P,
+    mode: SimulatedMode = SimulatedMode.MOVIE_30P,
     private val nanoTime: () -> Long = System::nanoTime,
 ) : PtpTransport {
-    @Volatile var fault: Fault = Fault.NONE
+    /** Guards everything below. Pictures are drawn without it, so that [mode], [fault] and [close] never wait for a drawing. */
+    private val lock = ReentrantLock()
+    private val changed = lock.newCondition()
 
-    override fun write(data: ByteArray, length: Int, timeoutMillis: Int): Unit = TODO()
-    override fun read(buffer: ByteArray, offset: Int, length: Int, timeoutMillis: Int): Int = TODO()
-    override fun close(): Unit = TODO()
+    private val toHost = ArrayDeque<Transfer>()
+    private var gone = false
+
+    /** Commands are taken and thrown away until the next OpenSession without a fault. */
+    private var stuck = false
+    private var stalled: String? = null
+
+    private var sessionOpen = false
+    private var nextTransaction = 1L
+
+    /** How many steps of the start sequence were done; the live picture works after [LIVE]. */
+    private var startStep = 0
+    private var schedule = Schedule(nanoTime(), mode.picturesPerSecond)
+    private var sentNumber = 0L
+
+    private val extensionInfo = saved("extinfo.bin")
+    private val properties = saved("props.bin")
+    private val pictureHeader = saved("header.bin")
+
+    /** The answer with the live picture; reused, because the next one is made only after this one is read. */
+    private var pictureAnswer = ByteArray(0)
+
+    var mode: SimulatedMode = mode
+        get() = lock.withLock { field }
+        set(value) = lock.withLock {
+            schedule.changeRate(value.picturesPerSecond, nanoTime())
+            field = value
+        }
+
+    var fault: Fault = Fault.NONE
+        get() = lock.withLock { field }
+        set(value) = lock.withLock {
+            field = value
+            if (value == Fault.SILENT) {
+                stuck = true
+                toHost.clear()
+            }
+            if (value == Fault.UNPLUGGED) gone = true
+            changed.signalAll()
+        }
+
+    /** Takes one command container. While an answer is still unread, the camera takes nothing and this times out. */
+    override fun write(data: ByteArray, length: Int, timeoutMillis: Int) {
+        require(length in 0..data.size)
+        val due = lock.withLock {
+            await(timeoutMillis) { if (toHost.isEmpty() || stuck) Unit else null }
+                ?: throw TransportTimeout("the camera takes no command before its last answer is read")
+            val problem = containerProblem(data, length)
+            if (stuck) {
+                if (fault == Fault.SILENT || fault == Fault.HALF_ANSWER || problem != null) return
+                if (data.u16(6) != Operation.OPEN_SESSION) return
+                restart()
+            }
+            if (problem != null) {
+                stalled = problem
+                return
+            }
+            val parameters = LongArray((length - HEADER) / 4) { data.u32(HEADER + 4 * it) }
+            answer(Command(data.u16(6), data.u32(8), parameters)) ?: return
+        }
+        val jpeg = pictures.jpeg(due.mode.width, due.mode.height, due.number, due.elapsedMillis)
+        lock.withLock {
+            checkConnected()
+            if (!stuck) sendPicture(due.command, jpeg)
+        }
+    }
+
+    /** [timeoutMillis] 0 waits without end, like UsbDeviceConnection.bulkTransfer. */
+    override fun read(buffer: ByteArray, offset: Int, length: Int, timeoutMillis: Int): Int {
+        require(length > 0 && offset >= 0 && offset + length <= buffer.size)
+        lock.withLock {
+            val transfer = await(timeoutMillis) { toHost.firstOrNull() } ?: throw TransportTimeout()
+            val count = transfer.read(buffer, offset, length)
+            if (transfer.finished) toHost.removeFirst()
+            if (count < 0) throw TransportException("overflow: a packet didn't fit into a read of $length bytes and is lost")
+            return count
+        }
+    }
+
+    override fun clearHalt() = lock.withLock { stalled = null }
+
+    override fun close() = lock.withLock {
+        gone = true
+        changed.signalAll()
+    }
+
+    /** Waits until [ready] returns something; null after the timeout. Everything that ends the connection wakes it. */
+    private inline fun <T : Any> await(timeoutMillis: Int, ready: () -> T?): T? {
+        var left = TimeUnit.MILLISECONDS.toNanos(timeoutMillis.toLong())
+        while (true) {
+            checkConnected()
+            stalled?.let { throw TransportException("stalled: $it") }
+            ready()?.let { return it }
+            if (timeoutMillis != 0 && left <= 0) return null
+            try {
+                if (timeoutMillis == 0) changed.await() else left = changed.awaitNanos(left)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw TransportDisconnected("interrupted", e)
+            }
+        }
+    }
+
+    private fun checkConnected() {
+        if (gone) throw TransportDisconnected()
+    }
+
+    private fun restart() {
+        stuck = false
+        toHost.clear()
+        sessionOpen = false
+        startStep = 0
+    }
+
+    /** Null when [data] is a well-formed command container. */
+    private fun containerProblem(data: ByteArray, length: Int): String? = when {
+        length !in HEADER..HEADER + 5 * 4 || length % 4 != 0 -> "$length bytes are no command container"
+        data.u32(0) != length.toLong() -> "the container says ${data.u32(0)} bytes, but $length arrived"
+        data.u16(4) != ContainerType.COMMAND -> "container type ${data.u16(4)} instead of a command"
+        else -> null
+    }
+
+    /** Puts the answer into [toHost], or returns the picture that has to be drawn for it. */
+    private fun answer(command: Command): DuePicture? {
+        when {
+            command.operation == Operation.OPEN_SESSION -> openSession(command)
+            !sessionOpen && command.operation == Operation.GET_DEVICE_INFO ->
+                if (command.transaction == 0L) sendData(command, deviceInfo()) else respond(command, INVALID_TRANSACTION)
+            !sessionOpen -> respond(command, Response.SESSION_NOT_OPEN)
+            command.transaction != nextTransaction -> respond(command, INVALID_TRANSACTION)
+            else -> {
+                nextTransaction = if (nextTransaction == LAST_TRANSACTION) 1 else nextTransaction + 1
+                return answerInSession(command)
+            }
+        }
+        return null
+    }
+
+    private fun openSession(command: Command) = when {
+        sessionOpen -> respond(command, Response.SESSION_ALREADY_OPEN)
+        command.transaction != 0L -> respond(command, INVALID_TRANSACTION)
+        command.parameter(0) == 0L -> respond(command, INVALID_PARAMETER)
+        else -> {
+            sessionOpen = true
+            nextTransaction = 1
+            startStep = 0
+            respond(command, Response.OK)
+        }
+    }
+
+    private fun answerInSession(command: Command): DuePicture? {
+        when (command.operation) {
+            Operation.GET_DEVICE_INFO -> sendData(command, deviceInfo())
+            Operation.CLOSE_SESSION -> {
+                sessionOpen = false
+                respond(command, Response.OK)
+            }
+            Operation.SONY_CONNECT -> connectStep(command)
+            Operation.SONY_EXTENSION_INFO -> if (command.parameter(0) == 0xc8L) {
+                if (startStep == 2) startStep = 3
+                sendData(command, extensionInfo)
+            } else {
+                respond(command, INVALID_PARAMETER)
+            }
+            Operation.SONY_ALL_PROPERTIES -> sendData(command, properties)
+            Operation.GET_OBJECT -> return livePicture(command)
+            else -> respond(command, Response.OPERATION_NOT_SUPPORTED)
+        }
+        return null
+    }
+
+    /** 0x9201: step 1 starts over; step 2 needs step 1; step 3 needs step 2 and the extension info, and starts the live picture. */
+    private fun connectStep(command: Command) {
+        val step = command.parameter(0)
+        when {
+            step !in 1L..3L -> return respond(command, INVALID_PARAMETER)
+            step == 1L -> startStep = 1
+            step == 2L && startStep == 1 -> startStep = 2
+            step == 3L && startStep == 3 -> {
+                startStep = LIVE
+                sentNumber = 0
+                schedule = Schedule(nanoTime(), mode.picturesPerSecond)
+            }
+            else -> return respond(command, GENERAL_ERROR)
+        }
+        sendData(command, ByteArray(8))
+    }
+
+    private fun livePicture(command: Command): DuePicture? {
+        if (command.parameter(0) != LIVE_PICTURE_HANDLE || startStep != LIVE) {
+            respond(command, INVALID_OBJECT_HANDLE)
+            return null
+        }
+        val number = schedule.newestAt(nanoTime())
+        if (number <= sentNumber) {
+            respond(command, Response.ACCESS_DENIED)
+            return null
+        }
+        sentNumber = number
+        return DuePicture(command, mode, number, schedule.elapsedMillis(number))
+    }
+
+    private fun sendPicture(command: Command, jpeg: ByteArray) {
+        val jpegAt = HEADER + pictureHeader.size
+        if (pictureAnswer.size < jpegAt + jpeg.size) pictureAnswer = ByteArray((jpegAt + jpeg.size) * 3 / 2)
+        val bytes = pictureAnswer
+        jpeg.copyInto(bytes, jpegAt)
+        val jpegSize = if (fault == Fault.BROKEN_JPEG) damage(bytes, jpegAt, jpeg.size) else jpeg.size
+        val length = jpegAt + jpegSize
+        pictureHeader.copyInto(bytes, HEADER)
+        bytes.putU32(HEADER, pictureHeader.size.toLong())
+        bytes.putU32(HEADER + 4, jpegSize.toLong())
+        bytes.putHeader(length, ContainerType.DATA, command.operation, command.transaction)
+        if (fault == Fault.HALF_ANSWER) {
+            stuck = true
+            toHost.addLast(Transfer(bytes, length / 2 / PACKET * PACKET, ends = false))
+        } else {
+            toHost.addLast(Transfer(bytes, length))
+            respond(command, Response.OK)
+        }
+    }
+
+    /** Overwrites the middle of the JPEG and leaves out its end. Returns the size that is left. */
+    private fun damage(bytes: ByteArray, offset: Int, size: Int): Int {
+        val left = size * 3 / 4
+        for (i in maxOf(2, left / 2) until left) bytes[offset + i] = (i * 73).toByte()
+        if (left > 2) bytes[offset + left - 1] = 0
+        return left
+    }
+
+    private fun sendData(command: Command, data: ByteArray) {
+        val bytes = ByteArray(HEADER + data.size)
+        bytes.putHeader(bytes.size, ContainerType.DATA, command.operation, command.transaction)
+        data.copyInto(bytes, HEADER)
+        toHost.addLast(Transfer(bytes, bytes.size))
+        respond(command, Response.OK)
+    }
+
+    private fun respond(command: Command, code: Int) {
+        val bytes = ByteArray(HEADER)
+        bytes.putHeader(HEADER, ContainerType.RESPONSE, code, command.transaction)
+        toHost.addLast(Transfer(bytes, HEADER))
+    }
+
+    private class Command(val operation: Int, val transaction: Long, val parameters: LongArray) {
+        fun parameter(index: Int) = parameters.getOrElse(index) { 0L }
+    }
+
+    private class DuePicture(val command: Command, val mode: SimulatedMode, val number: Long, val elapsedMillis: Long)
+
+    private companion object {
+        const val HEADER = 12
+        const val PACKET = PtpTransport.PACKET_SIZE
+        const val LIVE = 4
+        const val LAST_TRANSACTION = 0xfffffffeL
+
+        const val GENERAL_ERROR = 0x2002
+        const val INVALID_TRANSACTION = 0x2004
+        const val INVALID_OBJECT_HANDLE = 0x2009
+        const val INVALID_PARAMETER = 0x201d
+
+        fun saved(name: String): ByteArray =
+            checkNotNull(SimulatedCamera::class.java.getResourceAsStream("/a6600/$name")) { "$name is missing" }.use { it.readBytes() }
+    }
+}
+
+/** One bulk transfer to the host. With [ends] false the camera stops after [length] bytes, without the short packet that ends a transfer. */
+private class Transfer(private val bytes: ByteArray, private val length: Int, private val ends: Boolean = true) {
+    private var position = 0
+    var finished = false
+        private set
+
+    /** What a bulk read of [asked] bytes gets, 0 for an empty packet, or -1 when a packet was too long for the rest of the buffer. */
+    fun read(buffer: ByteArray, offset: Int, asked: Int): Int {
+        val left = length - position
+        if (left > asked && asked % PACKET != 0) {
+            val whole = asked / PACKET * PACKET
+            val lost = minOf(PACKET, left - whole)
+            position += whole + lost
+            finished = lost < PACKET
+            return -1
+        }
+        val count = minOf(left, asked)
+        bytes.copyInto(buffer, offset, position, position + count)
+        position += count
+        // A full buffer ends the read before the host sees an empty packet; the next read gets it.
+        finished = if (ends) left < asked || (left == asked && left % PACKET != 0) else position == length
+        return count
+    }
+
+    private companion object {
+        const val PACKET = PtpTransport.PACKET_SIZE
+    }
+}
+
+/** Which picture is due when: number n at n / rate after the start, without drift. A new rate goes on from the newest picture. */
+private class Schedule(private val startNanos: Long, private var rate: Int) {
+    private var baseNanos = startNanos
+    private var baseNumber = 0L
+
+    /** 0 before the first picture. */
+    fun newestAt(nanos: Long): Long = baseNumber + maxOf(0L, ((nanos - baseNanos + 1) * rate - 1) / SECOND)
+
+    /** When picture [number] was due, as the time since the start. Only for the newest picture. */
+    fun elapsedMillis(number: Long): Long = (dueNanos(number) - startNanos) / 1_000_000
+
+    fun changeRate(newRate: Int, nanos: Long) {
+        val newest = newestAt(nanos)
+        baseNanos = dueNanos(newest)
+        baseNumber = newest
+        rate = newRate
+    }
+
+    private fun dueNanos(number: Long) = baseNanos + (number - baseNumber) * SECOND / rate
+
+    private companion object {
+        const val SECOND = 1_000_000_000L
+    }
 }

@@ -167,24 +167,33 @@ class FaultsTest {
         assertWorksAgain()
     }
 
-    @Test fun brokenJpegKeepsTheRightSizes() {
-        val whole = MarkedPictures().jpeg(1024, 680, 1, 33)
+    private fun checkBrokenJpeg(filling: Filling, contentSize: Int) {
+        val whole = MarkedPictures().jpeg(1024, 680, 2, 66)
+        camera.filling = filling
         host.start()
+        assertTrue(nextPicture().endsRight)
         camera.fault = Fault.BROKEN_JPEG
         val broken = nextPicture() // checks offset and size
-        assertEquals(1L, broken.number)
+        assertEquals(2L, broken.number)
         assertTrue(broken.startsRight)
-        assertFalse("the end is missing", broken.endsRight)
-        assertTrue("shorter", broken.jpeg.size < whole.size)
-        assertTrue("the inside is changed", broken.jpeg.indices.count { broken.jpeg[it] != whole[it] } > whole.size / 4)
+        assertFalse("no end", broken.endsRight)
+        assertEquals("size in the header", contentSize, broken.jpeg.size)
+        assertTrue("the inside is changed", (0 until whole.size * 3 / 4).count { broken.jpeg[it] != whole[it] } > whole.size / 4)
+        val ends = (20 until contentSize - 1).count { broken.jpeg[it] == 0xff.toByte() && broken.jpeg[it + 1] == 0xd9.toByte() }
+        assertEquals("nothing that passes for an end", 0, ends)
         assertEquals("other answers are whole", 1604, host.ask(Operation.SONY_ALL_PROPERTIES).data!!.size)
         assertFalse(nextPicture().endsRight)
         camera.fault = Fault.NONE
         assertTrue("whole again in the same session", nextPicture().endsRight)
     }
 
+    @Test fun brokenJpegWithoutFilling() = checkBrokenJpeg(Filling.NONE, 20_666 * 3 / 4)
+    @Test fun brokenJpegBeforeZeros() = checkBrokenJpeg(Filling.ZEROS, 152_064)
+    @Test fun brokenJpegBeforeAnOldPicture() = checkBrokenJpeg(Filling.OLD_PICTURE, 152_064)
+
     @Test fun aTinyBrokenJpegIsNoProblem() {
         val tiny = SimulatedCamera({ _, _, _, _ -> byteArrayOf(0xff.toByte(), 0xd8.toByte(), 0xff.toByte(), 0xd9.toByte()) }, SimulatedMode.PHOTO, clock)
+        tiny.filling = Filling.NONE
         tiny.fault = Fault.BROKEN_JPEG
         val host = TestHost(tiny)
         host.start()

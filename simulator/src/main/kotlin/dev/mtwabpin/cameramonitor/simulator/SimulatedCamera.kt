@@ -42,6 +42,21 @@ enum class Fault {
 }
 
 /**
+ * What stands behind the JPEG. The a6600 very likely sends a block of the same size for every live picture: the one saved header names 152,064
+ * bytes (297 x 512), while the JPEGs measured in movie mode have about 28 KB. That is likely, but not proven, and what fills the rest is unknown.
+ */
+enum class Filling {
+    /** Nothing: the size in the header is the JPEG's own. */
+    NONE,
+
+    /** The size in the header is the block's; zeros up to its end. */
+    ZEROS,
+
+    /** The size in the header is the block's; behind the JPEG is what longer pictures before it left there, with their end marks. */
+    OLD_PICTURE,
+}
+
+/**
  * Answers like the owner's a6600, at the transport level. [mode] and [fault] can change at any time from any thread.
  *
  * Measured on the real camera: the start sequence, the saved answers, "too early" (0x200f), sizes and rates. Assumed, because nobody tried it on
@@ -79,8 +94,11 @@ class SimulatedCamera(
     private val properties = saved("props.bin")
     private val pictureHeader = saved("header.bin")
 
-    /** The answer with the live picture; reused, because the next one is made only after this one is read. */
-    private var pictureAnswer = ByteArray(0)
+    /**
+     * The answer with the live picture. Used again for each one, because the next is made only after this one is read; so what a longer
+     * picture leaves behind stays until something is written over it.
+     */
+    private var pictureAnswer = ByteArray(HEADER + pictureHeader.size + BLOCK)
 
     var mode: SimulatedMode = mode
         get() = lock.withLock { field }
@@ -100,6 +118,10 @@ class SimulatedCamera(
             if (value == Fault.UNPLUGGED) gone = true
             changed.signalAll()
         }
+
+    var filling: Filling = Filling.OLD_PICTURE
+        get() = lock.withLock { field }
+        set(value) = lock.withLock { field = value }
 
     /** Takes one command container. While an answer is still unread, the camera takes nothing and this times out. */
     override fun write(data: ByteArray, length: Int, timeoutMillis: Int) {
@@ -264,14 +286,20 @@ class SimulatedCamera(
 
     private fun sendPicture(command: Command, jpeg: ByteArray) {
         val jpegAt = HEADER + pictureHeader.size
-        if (pictureAnswer.size < jpegAt + jpeg.size) pictureAnswer = ByteArray((jpegAt + jpeg.size) * 3 / 2)
+        val block = maxOf(BLOCK, (jpeg.size + PACKET - 1) / PACKET * PACKET)
+        if (pictureAnswer.size < jpegAt + block) pictureAnswer = pictureAnswer.copyOf(jpegAt + block)
         val bytes = pictureAnswer
-        jpeg.copyInto(bytes, jpegAt)
-        val jpegSize = if (fault == Fault.BROKEN_JPEG) damage(bytes, jpegAt, jpeg.size) else jpeg.size
-        val length = jpegAt + jpegSize
+        val broken = fault == Fault.BROKEN_JPEG
+        val written = if (broken) jpeg.size * 3 / 4 else jpeg.size
+        jpeg.copyInto(bytes, jpegAt, 0, written)
+        if (filling == Filling.ZEROS) bytes.fill(0, jpegAt + written, jpegAt + block)
+        if (broken) damage(bytes, jpegAt, written, block)
+
+        val size = if (filling == Filling.NONE) written else block
+        val length = jpegAt + size
         pictureHeader.copyInto(bytes, HEADER)
         bytes.putU32(HEADER, pictureHeader.size.toLong())
-        bytes.putU32(HEADER + 4, jpegSize.toLong())
+        bytes.putU32(HEADER + 4, size.toLong())
         bytes.putHeader(length, ContainerType.DATA, command.operation, command.transaction)
         if (fault == Fault.HALF_ANSWER) {
             stuck = true
@@ -282,12 +310,16 @@ class SimulatedCamera(
         }
     }
 
-    /** Overwrites the middle of the JPEG and leaves out its end. Returns the size that is left. */
-    private fun damage(bytes: ByteArray, offset: Int, size: Int): Int {
-        val left = size * 3 / 4
-        for (i in maxOf(2, left / 2) until left) bytes[offset + i] = (i * 73).toByte()
-        if (left > 2) bytes[offset + left - 1] = 0
-        return left
+    /**
+     * Overwrites the middle of a JPEG of which only the first [written] bytes are there. An old picture behind it loses its end marks: otherwise
+     * its end would pass for this one's, and nobody could tell without decoding that the picture is damaged.
+     */
+    private fun damage(bytes: ByteArray, offset: Int, written: Int, block: Int) {
+        for (i in maxOf(2, written / 2) until written) bytes[offset + i] = (i * 73).toByte()
+        if (written > 2) bytes[offset + written - 1] = 0
+        for (i in offset + written until offset + block - 1) {
+            if (bytes[i] == 0xff.toByte() && bytes[i + 1] == 0xd9.toByte()) bytes[i + 1] = 0
+        }
     }
 
     private fun sendData(command: Command, data: ByteArray) {
@@ -314,6 +346,9 @@ class SimulatedCamera(
         const val HEADER = 12
         const val PACKET = PtpTransport.PACKET_SIZE
         const val LIVE = 4
+
+        /** 297 packets, from the saved header. */
+        const val BLOCK = 297 * PACKET
         const val LAST_TRANSACTION = 0xfffffffeL
 
         const val GENERAL_ERROR = 0x2002

@@ -10,7 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-/** The rules of USB bulk transfers. A live picture's transfer is 12 + 1012 = 1024 bytes longer than its JPEG. */
+/** The rules of USB bulk transfers. Without filling, a live picture's transfer is 12 + 1012 = 1024 bytes longer than its JPEG. */
 class TransfersTest {
     private val clock = FakeClock()
     private val buffer = ByteArray(100_000)
@@ -18,6 +18,7 @@ class TransfersTest {
     /** A started camera that was just asked for a picture of [jpegSize] bytes. */
     private fun asked(jpegSize: Int): SimulatedCamera {
         val camera = SimulatedCamera(MarkedPictures { jpegSize }, SimulatedMode.PHOTO, clock)
+        camera.filling = Filling.NONE
         val host = TestHost(camera)
         host.start()
         clock.advanceMillis(40)
@@ -81,17 +82,25 @@ class TransfersTest {
         assertEquals(7, buffer[512 + 1024].toInt())
     }
 
-    @Test fun partsAndOneBigReadGiveTheSame() {
-        val sizes = listOf(100, 512, 1024, 15 * 1024, 16 * 1024 - 1, 16 * 1024, 16 * 1024 + 1, 31 * 1024, 60_000, 152_064)
+    private fun checkParts(filling: Filling) {
+        val sizes = listOf(100, 512, 1024, 15 * 1024, 16 * 1024 - 1, 16 * 1024, 16 * 1024 + 1, 31 * 1024, 60_000, 152_064, 152_065)
         val seen = listOf(512, 16 * 1024, 1 shl 20).map { part ->
-            val host = TestHost(SimulatedCamera(MarkedPictures { sizes[(it - 1).toInt()] }, SimulatedMode.PHOTO, clock), part)
+            val camera = SimulatedCamera(MarkedPictures { sizes[(it - 1).toInt()] }, SimulatedMode.PHOTO, clock)
+            camera.filling = filling
+            val host = TestHost(camera, part)
             host.start()
             sizes.map {
                 clock.advanceMillis(34)
-                host.picture()!!.jpeg
+                host.picture()!!
             }
         }
-        assertEquals(sizes, seen[0].map { it.size })
-        for (other in seen.drop(1)) sizes.indices.forEach { assertArrayEquals(seen[0][it], other[it]) }
+        for (pictures in seen) sizes.indices.forEach {
+            assertEquals(sizes[it], pictures[it].jpeg.size)
+            assertArrayEquals(seen[0][it].jpeg, pictures[it].jpeg)
+            assertArrayEquals(seen[0][it].filling, pictures[it].filling)
+        }
     }
+
+    @Test fun partsAndOneBigReadGiveTheSame() = checkParts(Filling.NONE)
+    @Test fun partsAndOneBigReadGiveTheSameBlocks() = checkParts(Filling.OLD_PICTURE)
 }

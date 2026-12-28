@@ -17,7 +17,7 @@ emulator with Android 16. What it assumes about the camera is in [MEASUREMENTS.m
 
 | Tested in the emulator | Result |
 |---|---|
-| Unit tests | 176 pass (ptp 94, simulator 78, app 4) |
+| Unit tests | 180 pass (ptp 98, simulator 78, app 4) |
 | Instrumented tests of picture and recorder | 8 pass |
 | Live picture, both shapes, portrait and landscape | 15/s and 30/s, about 6 ms from the cable to the screen |
 | Recording at 15/s, three times | no picture missing, sound as long as the picture |
@@ -31,7 +31,7 @@ emulator with Android 16. What it assumes about the camera is in [MEASUREMENTS.m
 | One JPEG, RAW+JPEG (25 MB), three photos at once | all in the gallery, camera free, live picture stands still while a file arrives |
 | Photo that already waits when the app connects | fetched at once |
 | RAW+JPEG while recording | picture pauses for 1.3 s (the simulated cable carries 20 MB/s), sound without a gap |
-| App left during a photo, or right after the shutter | photo still arrives |
+| App left during a photo, or right after the shutter; left and opened again at once | photo still arrives; the new connection waits for it |
 | Cable out in the middle of a photo | the part is kept as "_incomplete", the whole photo is fetched after plugging in |
 | Phone's storage full | photo is read and dropped, so that the camera gets free; message says whether the card has it |
 

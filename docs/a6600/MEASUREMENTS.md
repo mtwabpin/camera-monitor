@@ -44,8 +44,13 @@ From comments in libgphoto2 and AlphaWire about Sony cameras in general, **not t
 
 Pure guesses:
 - Whether d215 counts files or photos with RAW+JPEG. The app works with both.
-- Whether d215 can show the old number for a moment after a photo was fetched. The app asks a second time 0.1 s later when the number didn't change.
-- What the live picture answers during a long exposure or while the camera saves. The app is patient for 3 s, or for 40 s once d215 isn't 0.
+- Whether d215 can show the old number for a moment after a photo was fetched. The app waits a quarter of a second and looks
+  again when the number didn't change.
+- What the live picture answers during a long exposure or while the camera saves. The app is patient for 3 s, or for 40 s once d215 says that a photo
+  is coming.
 - Whether the camera hangs with a photo that is taken after CloseSession while the cable stays in, and whether a new session gets that photo.
+- What the camera answers while it is busy. The app tries four times within about ten seconds, tells the owner how to free the camera, and then tries
+  every 30 s, ten times at most.
+- Whether file names are always there and different.
 - Whether a burst can fill the camera's memory faster than the phone empties it; the camera should then slow down by itself.
 - How much reading all properties three times a second slows the live picture. The log says how long each reading takes.

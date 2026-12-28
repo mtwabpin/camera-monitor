@@ -167,7 +167,8 @@ fun Messages(monitor: Monitor, showPhotos: Boolean) {
 @Composable
 private fun ColumnScope.PhotoMessage(monitor: Monitor) {
     val news by monitor.photos.news.collectAsStateWithLifecycle()
-    val current = news ?: return
+    // Problems first: "saved" must not hide that another photo is lost.
+    val current = news.firstOrNull { !it.isGood } ?: news.firstOrNull() ?: return
     LaunchedEffect(current) {
         // What happened while the app was away is shown when it comes back.
         delay(if (current.isGood) 3000 else 15_000)

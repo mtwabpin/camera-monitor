@@ -13,6 +13,7 @@ import dev.mtwabpin.cameramonitor.ptp.PhotoStore
 import dev.mtwabpin.cameramonitor.ptp.PhotoTarget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -71,8 +72,10 @@ class PhotoInbox(context: Context, private val log: EventLog, private val isWant
 
     private val mutableProgress = MutableStateFlow<PhotoProgress?>(null)
     val progress: StateFlow<PhotoProgress?> = mutableProgress
-    private val mutableNews = MutableStateFlow<PhotoNews?>(null)
-    val news: StateFlow<PhotoNews?> = mutableNews
+    private val mutableNews = MutableStateFlow(emptyList<PhotoNews>())
+
+    /** What the owner hasn't seen yet, the oldest first. */
+    val news: StateFlow<List<PhotoNews>> = mutableNews
 
     init {
         val unfinished = files().filter { it.name.endsWith(PART) }
@@ -114,7 +117,9 @@ class PhotoInbox(context: Context, private val log: EventLog, private val isWant
             tell(reason, isOnCard)
         }
 
-        override fun incomplete() = complete()
+        override fun incomplete(isStillInCamera: Boolean) {
+            if (isStillInCamera) mutableProgress.value = null else complete()
+        }
     }
 
     private inner class Arriving(size: Long, isOnCard: Boolean, name: String) : Dropping(size, PhotoNews.Kind.SAVED, isOnCard) {
@@ -123,10 +128,11 @@ class PhotoInbox(context: Context, private val log: EventLog, private val isWant
 
         init {
             folder.mkdirs()
-            // Twice, because the gallery's copy is made while this one is still there. For the only copy it is enough if this one fits.
-            val needed = if (isOnCard) size * 2 + SPARE else size + LITTLE_SPARE
+            // Twice, because the gallery's copy is made while this one is still there. For the only copy it is enough if this one fits, and
+            // Android may clear caches for it.
+            val needed = size * 2 + SPARE
             val free = folder.usableSpace
-            if (free < needed) throw IOException("${free / MB} MB free, ${needed / MB} MB needed")
+            if (isOnCard && free < needed) throw IOException("${free / MB} MB free, ${needed / MB} MB needed")
             output = FileOutputStream(file)
             try {
                 storage.allocateBytes(output.fd, size)
@@ -149,10 +155,10 @@ class PhotoInbox(context: Context, private val log: EventLog, private val isWant
             bringIn()
         }
 
-        override fun incomplete() = end {
+        override fun incomplete(isStillInCamera: Boolean) = end {
             if (received == 0L) {
                 file.delete()
-                tell(PhotoNews.Kind.LOST, isOnCard)
+                if (!isStillInCamera) tell(PhotoNews.Kind.LOST, isOnCard)
             } else {
                 keepAsIncomplete(file)
                 bringIn()
@@ -211,8 +217,15 @@ class PhotoInbox(context: Context, private val log: EventLog, private val isWant
             put(MediaStore.MediaColumns.RELATIVE_PATH, FOLDER)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val uri: Uri = resolver.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
-            ?: throw IOException("the gallery gave no entry")
+        val images = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val uri: Uri = try {
+            resolver.insert(images, values)
+        } catch (_: IllegalStateException) {
+            // It has dozens of files with this name. The time makes it a new one.
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, name.substringBeforeLast('.') +
+                "_" + file.name.substringBefore('_') + "." + name.substringAfterLast('.'))
+            resolver.insert(images, values)
+        } ?: throw IOException("the gallery gave no entry")
         try {
             val copied = (resolver.openOutputStream(uri) ?: throw IOException("the gallery gave no file")).use { output ->
                 file.inputStream().use { it.copyTo(output, 256 * 1024) }
@@ -228,11 +241,18 @@ class PhotoInbox(context: Context, private val log: EventLog, private val isWant
 
     /** Was on the screen long enough. */
     fun seen(news: PhotoNews) {
-        mutableNews.compareAndSet(news, null)
+        mutableNews.update { it - news }
     }
 
     private fun tell(kind: PhotoNews.Kind, isOnCard: Boolean = true) {
-        mutableNews.value = PhotoNews(kind, isOnCard)
+        val new = PhotoNews(kind, isOnCard)
+        mutableNews.update { old ->
+            when {
+                new.isGood -> old.filterNot { it.isGood } + new
+                old.any { it.kind == kind && it.isOnCard == isOnCard } -> old
+                else -> old + new
+            }
+        }
     }
 
     private companion object {
@@ -242,7 +262,6 @@ class PhotoInbox(context: Context, private val log: EventLog, private val isWant
 
         /** For a recording that runs at the same time, and for the phone itself. */
         const val SPARE = 100L * MB
-        const val LITTLE_SPARE = 10L * MB
         val FOLDER = "${Environment.DIRECTORY_PICTURES}/Camera Monitor"
 
         /** The camera's own name, as far as it is a harmless one, with the ending that fits the format. */

@@ -5,6 +5,7 @@ import android.hardware.usb.UsbDevice
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import dev.mtwabpin.cameramonitor.log.AppLog
 import dev.mtwabpin.cameramonitor.photo.PhotoInbox
 import dev.mtwabpin.cameramonitor.picture.LivePicture
@@ -81,6 +82,9 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
 
     private var visible = false
     private var link: Link? = null
+
+    /** The last connection that was told to end. It may still be fetching a photo, and only one can use the camera. */
+    private var ending: Link? = null
     private var usbDevice: UsbDevice? = null
     private var askedFor: String? = null
     @Volatile private var simulated: SimulatedCamera? = null
@@ -110,6 +114,7 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
         if (visible) return
         visible = true
         log.line("app visible")
+        photos.bringIn()
         usb.register()
         simulation.value?.let { startSimulated(it.mode) } ?: look()
     }
@@ -172,6 +177,7 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
         // The simulated cable stays "out" until the owner puts it back, like a real one.
         connect {
             if (simulation.value?.fault == Fault.UNPLUGGED) throw TransportDisconnected()
+            if (simulated?.isConnected == true) throw CameraInUse()
             SimulatedCamera(TestPictures(), mode = simulation.value?.mode ?: mode, photos = simulatedPhotos).also {
                 it.photoBytesPerSecond = 20_000_000
                 it.fault = simulation.value?.fault ?: Fault.NONE
@@ -222,19 +228,25 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
 
     private fun connect(open: () -> PtpTransport) {
         mutableConnection.value = Connection.Connecting
-        link = Link(open, link).also { it.start() }
+        // What waits in the camera goes on with the new connection.
+        ending?.hurry()
+        link = Link(open, ending).also { it.start() }
+        ending = null
     }
 
     private fun disconnect() {
         main.removeCallbacks(logPicture)
         recorder.stop()
-        link?.end()
+        link?.let {
+            it.end()
+            ending = it
+        }
         link = null
         usbDevice = null
     }
 
     /** One camera from plugging in to unplugging: starts it, reads pictures, and tries again when it falls silent. */
-    private inner class Link(private val open: () -> PtpTransport, private var before: Thread?) : Thread("camera") {
+    private inner class Link(private val open: () -> PtpTransport, private var before: Link?) : Thread("camera") {
         @Volatile private var active = true
         @Volatile private var transport: PtpTransport? = null
         @Volatile private var collector: PhotoCollector? = null
@@ -245,19 +257,38 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
         fun end() {
             active = false
             if (collector?.isCollecting != true) interrupt()
-            closeWhenDone(LONGEST_PHOTO_MILLIS)
+            closeWhenDone(waited = 0, FIRST_CLOSE_MILLIS)
+        }
+
+        /** Ends after the photo that is being fetched, if there is one. */
+        fun hurry() {
+            collector?.stopSoon()
+            before?.hurry()
         }
 
         /** An answer that is already on its way arrives within milliseconds; only a silent camera keeps the thread waiting. */
-        private fun closeWhenDone(patience: Long) {
+        private fun closeWhenDone(waited: Long, delay: Long) {
             main.postDelayed({
-                if (collector?.isCollecting == true && patience > 0) closeWhenDone(patience - CLOSE_MILLIS) else transport?.close()
-            }, CLOSE_MILLIS)
+                val now = waited + delay
+                if (now > LONGEST_SERIES_MILLIS) collector?.stopSoon()
+                if (collector?.isCollecting == true && now < LONGEST_SERIES_MILLIS + LONGEST_PHOTO_MILLIS) closeWhenDone(now, CLOSE_MILLIS)
+                else transport?.close()
+            }, delay)
+        }
+
+        /** Not even an interrupt ends this early: two connections would take the camera away from each other. */
+        private fun waitFor(other: Thread) {
+            val end = SystemClock.elapsedRealtime() + LONGEST_SERIES_MILLIS + 2 * LONGEST_PHOTO_MILLIS
+            while (other.isAlive) {
+                val left = end - SystemClock.elapsedRealtime()
+                if (left <= 0) return log.line("the connection before this one doesn't end")
+                try { other.join(left) } catch (_: InterruptedException) { }
+            }
         }
 
         override fun run() {
             Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
-            uninterrupted { before?.join(LONGEST_PHOTO_MILLIS + 1000) }
+            before?.let(::waitFor)
             before = null
             while (active) {
                 val outcome = once()
@@ -343,11 +374,14 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
     }
 
     private companion object {
+        const val FIRST_CLOSE_MILLIS = 1500L
         const val CLOSE_MILLIS = 300L
-        /** Enough for a burst. A camera that falls silent ends it earlier. */
-        const val LONGEST_PHOTO_MILLIS = 30_000L
+
+        /** After this only the photo that is being fetched still arrives. A camera that falls silent ends it earlier. */
+        const val LONGEST_SERIES_MILLIS = 60_000L
+        const val LONGEST_PHOTO_MILLIS = 15_000L
 
         /** How long to wait for a photo that the camera is still working on when the app is left. */
-        const val LAST_PHOTO_MILLIS = 5_000L
+        const val LAST_PHOTO_MILLIS = 20_000L
     }
 }

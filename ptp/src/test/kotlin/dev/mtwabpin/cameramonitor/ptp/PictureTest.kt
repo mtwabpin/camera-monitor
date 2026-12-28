@@ -40,7 +40,8 @@ class PictureTest {
 
     @Test
     fun `reads pictures of whole packets, with and without an empty packet, in reads of any size`() {
-        for (size in listOf(2048, 16 * 1024, 32 * 1024, 40 * 512, 300 * 1024, 700 * 1024)) {
+        // 299 packets are what the a6600 sends: 152,064 bytes for the JPEG, 1012 and 12 before it.
+        for (size in listOf(2048, 16 * 1024, 32 * 1024, 299 * 512, 300 * 1024, 700 * 1024)) {
             for (perRead in listOf(512, 1024, 16 * 1024, 1024 * 1024)) {
                 for (emptyPacket in listOf(false, true)) {
                     var picture = ByteArray(0)

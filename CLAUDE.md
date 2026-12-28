@@ -20,7 +20,8 @@ Read `docs/PLAN.md` and `docs/a6600/MEASUREMENTS.md` first.
 - **Own code only.** Never download, unpack or decompile Monitor+, and don't copy its name, texts, icons or screens. Learn the protocol from
   libgphoto2 (LGPL) and AlphaWire (MIT) by reading, and write our own; name both in the README. Sony's Camera Remote Command documents are only for companies:
   don't download them.
-- **Git:** local repository, no remote, nothing is published. The identity is already set in this clone (mtwabpin, unsigned); don't change it. Small
+- **Git:** `origin` is the private repository `mtwabpin/camera-monitor`. Push `main` when a piece of work is finished and its tests pass. Only the owner decides
+  about making it public or about releases. The identity is already set in this clone (mtwabpin, unsigned); don't change it. Small
   commits with clear messages, ending only with `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`. No personal names, emails, home paths or serial numbers in files.
 - **Privacy:** the app asks for USB, microphone and nothing else. Real pictures from the owner's camera never go into the repository.
 - Check library APIs against current docs or source, not memory. Report measured numbers and failures as they are, and say what is only simulated.

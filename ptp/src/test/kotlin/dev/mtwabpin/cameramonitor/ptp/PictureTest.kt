@@ -178,19 +178,43 @@ class PictureTest {
         assertEquals(LiveResult.BROKEN, camera.nextPicture(frame))
     }
 
+    /** What the a6600 seems to do: a block of the same size every time, whatever the JPEG in it needs. */
+    private fun block(jpeg: ByteArray, filling: ByteArray) = livePicture(jpeg + filling.copyOfRange(jpeg.size, filling.size))
+
     @Test
-    fun `bytes behind the end mark don't count`() {
-        var data = livePicture(jpeg(20_000) + ByteArray(5_000))
-        connect(FakeUsb(camera = a6600 { data }))
-        assertEquals(LiveResult.NEW, camera.nextPicture(frame))
-        assertArrayEquals(jpeg(20_000), frame.content())
-        data = livePicture(jpeg(20_000, 2) + ByteArray(300) { 0x33 })
-        assertEquals(LiveResult.NEW, camera.nextPicture(frame))
-        assertArrayEquals(jpeg(20_000, 2), frame.content())
+    fun `the filling behind the JPEG doesn't count`() {
+        val longer = jpeg(152_064, 99)
+        val fillings = mapOf(
+            "zeros" to ByteArray(152_064),
+            "something else than zeros" to longer,
+        )
+        for ((name, filling) in fillings) {
+            var data = ByteArray(0)
+            connect(FakeUsb(camera = a6600 { data }))
+            log.all.clear()
+            for ((i, size) in listOf(18_000, 31_000, 24_000).withIndex()) {
+                val picture = jpeg(size, i)
+                data = block(picture, filling)
+                assertEquals(name, LiveResult.NEW, camera.nextPicture(frame))
+                assertArrayEquals(name, picture, frame.content())
+                // Only the picture decides whether it is the same again.
+                data = block(picture, jpeg(152_064, 100 + i))
+                assertEquals(name, LiveResult.REPEATED, camera.nextPicture(frame))
+            }
+            assertEquals("logged once", listOf("live picture: 152064 bytes, the JPEG has 18000 of them, behind it: $name"), log.all)
+        }
     }
 
     @Test
-    fun `without any end mark the pictures count with their full size`() {
+    fun `a JPEG that fills its size`() {
+        connect(FakeUsb(camera = a6600 { livePicture(jpeg(20_000)) }))
+        assertEquals(LiveResult.NEW, camera.nextPicture(frame))
+        assertArrayEquals(jpeg(20_000), frame.content())
+        assertEquals("live picture: 20000 bytes, the JPEG has 20000 of them, behind it: nothing", log.all.last())
+    }
+
+    @Test
+    fun `without any proper end the pictures count with their full size`() {
         val pictures = List(3) { jpeg(20_480, it).also { bytes -> bytesOf("00112233445566778899aabbccddeeff").copyInto(bytes, 20_464) } }
         var data = livePicture(pictures[0])
         connect(FakeUsb(camera = a6600 { data }))
@@ -202,12 +226,12 @@ class PictureTest {
             assertEquals(i + 1L, frame.number)
             assertEquals(LiveResult.REPEATED, camera.nextPicture(frame))
         }
-        val expected = "live picture: no end mark in 20480 bytes, the last are 00 11 22 33 44 55 66 77 88 99 aa bb cc dd ee ff"
+        val expected = "live picture: no proper end in 20480 bytes, the last are 00 11 22 33 44 55 66 77 88 99 aa bb cc dd ee ff"
         assertEquals("logged once", listOf(expected), log.all)
     }
 
     @Test
-    fun `after the first end mark a picture without one is broken`() {
+    fun `after the first proper end a picture without one is broken`() {
         val without = livePicture(jpeg(20_000, 1).copyOf(19_998) + ByteArray(2) { 1 })
         var data = without
         connect(FakeUsb(camera = a6600 { data }))

@@ -49,9 +49,9 @@ class SonyCamera(
     private var lastCrc = 0L
     private var lastLength = 0
 
-    /** Whether this camera ends its JPEGs with FFD9. Not measured on the a6600, so it only counts after it was seen once. */
-    private var sendsEndMark = false
-    private var hasLoggedEnd = false
+    /** Whether a JPEG of this camera had a proper end. Not measured on the a6600, so a missing end only counts after there was one. */
+    private var hasSeenEnd = false
+    private var hasMissedEnd = false
 
     /** The start sequence of tools/lv.c. Afterwards [nextPicture] works. */
     @Throws(CameraException::class)
@@ -133,18 +133,19 @@ class SonyCamera(
         if (offset < 8 || size < 4 || offset + size > connection.dataLength) return LiveResult.BROKEN
         val first = data + offset.toInt()
         if (bytes[first] != 0xff.toByte() || bytes[first + 1] != 0xd8.toByte()) return LiveResult.BROKEN
-        val until = first + size.toInt()
-        val end = endOfJpeg(bytes, first + 2, until)
+        val limit = first + size.toInt()
+        val end = endOfJpeg(bytes, first, limit)
         if (end >= 0) {
-            sendsEndMark = true
-        } else if (sendsEndMark) {
+            if (!hasSeenEnd) logFilling(bytes, first, end, limit)
+            hasSeenEnd = true
+        } else if (hasSeenEnd) {
             return LiveResult.BROKEN
-        } else if (!hasLoggedEnd) {
-            hasLoggedEnd = true
-            val last = (maxOf(first, until - 16) until until).joinToString(" ") { "%02x".format(bytes[it]) }
-            log.line("live picture: no end mark in $size bytes, the last are $last")
+        } else if (!hasMissedEnd) {
+            hasMissedEnd = true
+            val last = bytes.copyOfRange(maxOf(first, limit - 16), limit).joinToString(" ") { "%02x".format(it) }
+            log.line("live picture: no proper end in $size bytes, the last are $last")
         }
-        val length = (if (end >= 0) end else until) - first
+        val length = (if (end >= 0) end else limit) - first
 
         into.offset = first
         into.length = length
@@ -159,13 +160,13 @@ class SonyCamera(
         return if (isNew) LiveResult.NEW else LiveResult.REPEATED
     }
 
-    /** The position behind the end mark FFD9, or -1. The camera may fill up the size with zeros or a little of something else. */
-    private fun endOfJpeg(bytes: ByteArray, from: Int, until: Int): Int {
-        var end = until
-        while (end > from && bytes[end - 1] == 0.toByte()) end--
-        val stop = maxOf(from, end - MAX_JUNK)
-        for (i in end - 2 downTo stop) if (bytes[i] == 0xff.toByte() && bytes[i + 1] == 0xd9.toByte()) return i + 2
-        return -1
+    private fun logFilling(bytes: ByteArray, first: Int, end: Int, limit: Int) {
+        val filling = when {
+            end == limit -> "nothing"
+            (end until limit).all { bytes[it] == 0.toByte() } -> "zeros"
+            else -> "something else than zeros"
+        }
+        log.line("live picture: ${limit - first} bytes, the JPEG has ${end - first} of them, behind it: $filling")
     }
 
     /** Closes the session when the camera still answers, and the transport. Never throws. */
@@ -194,6 +195,5 @@ class SonyCamera(
         /** The usual answer takes 4 ms. */
         const val PICTURE_MILLIS = 1000
         const val CLOSE_MILLIS = 500
-        const val MAX_JUNK = 2048
     }
 }

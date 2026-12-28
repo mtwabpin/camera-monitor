@@ -111,13 +111,14 @@ fun container(type: Int, code: Int, transaction: Int, data: ByteArray = ByteArra
     return header + data
 }
 
-/** Not a picture that could be drawn, but it begins and ends like a JPEG. */
+/** Not a picture that could be drawn, but built like a JPEG of [size] bytes: a table, the head of a scan, random data, the end mark. */
 fun jpeg(size: Int, seed: Int = 1): ByteArray {
-    val bytes = Random(seed).nextBytes(size)
-    for (i in bytes.indices) if (bytes[i] == 0xff.toByte()) bytes[i] = 0x7f
-    bytesOf("ffd8").copyInto(bytes)
-    bytesOf("ffd9").copyInto(bytes, size - 2)
-    return bytes
+    val head = bytesOf("ffd8 ffdb 0004 0000 ffda 0008 0101 0000 3f00")
+    val data = Random(seed).nextBytes(size - head.size - 2)
+    for (i in data.indices) if (data[i] == 0xff.toByte()) data[i] = 0x7f
+    // An FF in the data has a 00 behind it.
+    for (i in 0 until data.size - 1 step 50) bytesOf("ff00").copyInto(data, i)
+    return head + data + bytesOf("ffd9")
 }
 
 /** The data of GetObject 0xffffc002: 1012 bytes that the a6600 really sent, with other numbers at the start, then the JPEG. */

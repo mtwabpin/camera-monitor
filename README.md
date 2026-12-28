@@ -14,6 +14,8 @@ The protocol was learned by reading [libgphoto2](https://github.com/gphoto/libgp
 [AlphaWire](https://github.com/watsonmw/alphawire) (MIT); the code here is our own. Thanks to both projects.
 The app uses AndroidX, Jetpack Compose, Media3 and Kotlin coroutines (Apache 2.0).
 
+**Licence:** Copyright (C) 2026 mtwabpin. Camera Monitor is free software under the [GPL v3](LICENSE).
+
 ## State of drop 1 (28 Dec 2026)
 **With the real camera:** the owner reports that the live picture works on a phone (Android 17) with the a6600. With the first version the camera
 hung after a photo, because the app didn't fetch it. Version 0.1.1 fetches it, and the owner reports that this problem is solved. There is no log and

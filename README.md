@@ -2,8 +2,12 @@
 An Android app that shows and records the live picture of a Sony camera (tested model: a6600) over a USB cable. Independent project; not
 connected with Sony. Plan: [docs/PLAN.md](docs/PLAN.md). Trying it: [docs/TRY.md](docs/TRY.md). Measurements: [docs/a6600](docs/a6600/MEASUREMENTS.md).
 
+**Install:** download the APK from [Releases](https://github.com/mtwabpin/camera-monitor/releases/latest) (Android 10 or newer, USB host mode).
+Versions 0.1 and 0.1.1 must be uninstalled first, because they were signed with another key; photos and videos in the gallery stay.
+
 - `ptp`: the camera's protocol in plain Kotlin. `simulator`: a camera that answers like the a6600. `app`: the Android app.
 - Build: `tools/gradle.sh :app:assembleDebug` (Nix with flakes for JDK 21, Android SDK at `$ANDROID_HOME`). Tests: `tools/gradle.sh test`.
+  GitHub builds and publishes: [docs/RELEASING.md](docs/RELEASING.md).
 - The app asks for USB and the microphone. It has no network permission.
 
 The protocol was learned by reading [libgphoto2](https://github.com/gphoto/libgphoto2) (LGPL) and

@@ -1,0 +1,112 @@
+name: Release
+
+# Push a tag named after the version, such as v0.1.2, and this tests, builds, signs and publishes the APK. How to: docs/RELEASING.md.
+# The key is a secret of the environment "release", which only a run on a v* tag can use. Only the last job sees it, and that job runs
+# nothing from Gradle, its plugins or this repository.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# Named, so that a failure in the middle of a pipe stops the step too.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the tag, the version and the notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          name=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)
+          code=$(sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p' app/build.gradle.kts)
+          [ "$GITHUB_REF_NAME" = "v$name" ] || stop "The tag is $GITHUB_REF_NAME, but app/build.gradle.kts says versionName $name."
+          [ -s "docs/releases/$name.md" ] || stop "docs/releases/$name.md is missing; it becomes the release notes."
+          # No phone installs an update whose versionCode isn't higher.
+          last=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName // ""')
+          if [ -n "$last" ]; then
+            last_code=$(gh api -H 'Accept: application/vnd.github.raw+json' \
+              "repos/$GITHUB_REPOSITORY/contents/app/build.gradle.kts?ref=$last" | sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p')
+            [ "$code" -gt "$last_code" ] || stop "versionCode is $code, and $last has $last_code: it must be higher."
+          fi
+
+  build:
+    needs: check
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+      # Reads the APK that the build job kept.
+      actions: read
+    env:
+      # The certificate of the release key. It is public; an APK with another one is never published.
+      CERTIFICATE: a7738365bb5ad088f07717f455983154bc86ecbc27d08cebcc9ea115ba695b25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: docs/releases
+
+      - name: Fetch the unsigned APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name unsigned-apk --dir "$RUNNER_TEMP/unsigned"
+
+      - name: Sign
+        env:
+          KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$PASSWORD" ]; then echo "::error::The key isn't set up; see docs/RELEASING.md."; exit 1; fi
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -name '[0-9]*' ! -name '*-*' | sort -V | tail -1)
+          echo "BUILD_TOOLS=$tools" >> "$GITHUB_ENV"
+          echo "APK=out/camera-monitor-${GITHUB_REF_NAME#v}.apk" >> "$GITHUB_ENV"
+          mkdir out
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/release.jks"' EXIT
+          printf %s "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias camera-monitor --ks-pass env:PASSWORD \
+            --v4-signing-enabled false --out "out/camera-monitor-${GITHUB_REF_NAME#v}.apk" "$RUNNER_TEMP/unsigned/app-release-unsigned.apk"
+
+      - name: Check the signature and the version
+        run: |
+          stop() { echo "::error::$1"; exit 1; }
+          "$BUILD_TOOLS/zipalign" -c -P 16 4 "$APK" || stop "The APK isn't aligned."
+          # Build-tools 36 prints "Signer #1 certificate SHA-256 digest: ...", 37 "V2 Signer: certificate SHA-256 digest: ...".
+          found=$("$BUILD_TOOLS/apksigner" verify --print-certs "$APK" | sed -n 's/^.*[Ss]igner.* certificate SHA-256 digest: //p' | sort -u)
+          [ "$found" = "$CERTIFICATE" ] || stop "Signed with '$found', not with the release key $CERTIFICATE."
+          "$BUILD_TOOLS/aapt2" dump badging "$APK" | sed -n 1p | tee badging.txt
+          grep -q "name='dev.mtwabpin.cameramonitor' .*versionName='${GITHUB_REF_NAME#v}'" badging.txt || stop "Wrong package or version."
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            cat "docs/releases/${GITHUB_REF_NAME#v}.md"
+            # shellcheck disable=SC2016  # the backticks are Markdown
+            printf '\nBuilt by GitHub from %s. SHA-256 of the APK: `%s`\n' "$GITHUB_SHA" "$(sha256sum "$APK" | cut -d' ' -f1)"
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+            --title "Camera Monitor ${GITHUB_REF_NAME#v}" --notes-file notes.md "$APK"
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"

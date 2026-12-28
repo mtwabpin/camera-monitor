@@ -1,0 +1,66 @@
+name: Build
+
+# Unit tests, lint and the release build, without any key: the APK stays unsigned, so it is for checking and can't be installed.
+# The Release workflow calls this one and signs its APK in a job of its own.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# Named, so that a failure in the middle of a pipe stops the step too.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Actions are named by commit, because a tag can be moved. The token isn't left behind for the steps that follow.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Also checks that the Gradle wrapper is a published one. v6 has other terms of use for its cache.
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon --console=plain test
+
+      - name: Lint
+        run: ./gradlew --no-daemon --console=plain :app:lintDebug
+
+      - name: Release build, unsigned
+        run: ./gradlew --no-daemon --console=plain :app:assembleRelease
+
+      - name: The app asks for the microphone and nothing else
+        run: tools/check-permissions.sh app/build/outputs/apk/release/app-release-unsigned.apk
+
+      - name: Keep the reports of a failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports
+          path: '*/build/reports/'
+          retention-days: 14
+
+      - name: Keep the unsigned APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-apk
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: true

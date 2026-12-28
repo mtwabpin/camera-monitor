@@ -22,8 +22,11 @@ class LivePictureLoop(
             while (isActive()) {
                 var asked = 0L
                 val result = try {
+                    // Before the pause, because after it the next picture is nearly due.
                     photos?.look(afterPicture = gotPicture)
                     gotPicture = false
+                    if (!isActive()) break
+                    sleepMillis(pace.pauseMillis(camera.nanoTime()))
                     asked = camera.nanoTime()
                     camera.nextPicture(frame).also { trouble.over() }
                 } catch (e: CameraException) {
@@ -56,7 +59,6 @@ class LivePictureLoop(
                     }
                 }
                 if (report.isDue(answered)) log.line(report.finish(answered) + (photos?.let { "; " + it.report() } ?: ""))
-                sleepMillis(pace.pauseMillis(camera.nanoTime()))
             }
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()

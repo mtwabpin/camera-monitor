@@ -37,7 +37,7 @@ class PhotosTest {
                     onPiece(out.size())
                 }
                 override fun complete() { check(saved.put(photo.name, out.toByteArray()) == null) { "twice" } }
-                override fun incomplete() { parts += out.toByteArray() }
+                override fun incomplete(isStillInCamera: Boolean) { parts += out.toByteArray() }
             }
         }
 

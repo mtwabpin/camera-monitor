@@ -37,6 +37,7 @@ class PhotoTest {
         val offered = ArrayList<PhotoInfo>()
         val onCard = ArrayList<Boolean>()
         var stuck = 0
+        var stillInCamera = 0
         var failAt = Int.MAX_VALUE
 
         override fun begin(photo: PhotoInfo, isOnCard: Boolean): PhotoTarget {
@@ -49,7 +50,7 @@ class PhotoTest {
                     out.write(bytes, offset, length)
                 }
                 override fun complete() { whole += out.toByteArray() }
-                override fun incomplete() { parts += out.toByteArray() }
+                override fun incomplete(isStillInCamera: Boolean) { parts += out.toByteArray(); if (isStillInCamera) stillInCamera++ }
             }
         }
 
@@ -190,7 +191,8 @@ class PhotoTest {
     @Test
     fun `takes RAW and JPEG and several photos one after the other`() {
         val names = listOf("DSC1.ARW", "DSC1.JPG", "DSC2.ARW", "DSC2.JPG")
-        numbers = mutableListOf(0x8002, 0x8001, 0x8002, 0x8001, 0)
+        // Each photo is preceded and followed by a look.
+        numbers = mutableListOf(0x8002, 0x8001, 0x8001, 0x8002, 0x8002, 0x8001, 0x8001, 0)
         info = { name = names[infos - 1]; answer(it, data = objectInfo()) }
         collector().lookFor(2)
         assertEquals(names, store.offered.map { it.name })
@@ -234,12 +236,16 @@ class PhotoTest {
         numbers = mutableListOf(0x8001)
         info = { answer(it, 0x2009) }
         val collector = collector()
-        collector.lookFor(60)
+        collector.lookFor(30)
         assertEquals(4, infos)
         assertEquals(0, fetches)
         assertTrue("told ${store.stuck} times", store.stuck > 1)
+        // A few late attempts, and then none.
+        collector.lookFor(1200)
+        assertEquals(14, infos)
         info = { answer(it, data = objectInfo()) }
-        numbers = mutableListOf(0x8002, 0x8001, 0)
+        numbers = mutableListOf(0x8002, 0x8001, 0x8001, 0)
+        info = { name = "DSC$infos.JPG"; answer(it, data = objectInfo()) }
         collector.lookFor(10)
         assertEquals(2, fetches)
         assertEquals(0, forbidden)
@@ -249,14 +255,85 @@ class PhotoTest {
     fun `a photo without size or with a refused transfer isn't tried without end`() {
         numbers = mutableListOf(0x8001)
         info = { answer(it, data = objectInfo(size = 0)) }
-        collector().lookFor(60)
+        collector().lookFor(30)
         assertEquals(4 to 0, infos to fetches)
         infos = 0
         info = { answer(it, data = objectInfo()) }
         photo = { answer(it, 0x2002) }
-        collector().lookFor(60)
+        collector().lookFor(30)
         assertEquals(4 to 4, infos to fetches)
         assertTrue(store.whole.isEmpty() && store.parts.all { it.isEmpty() })
+        assertEquals("the owner isn't told that they are lost", 4, store.stillInCamera)
+    }
+
+    @Test
+    fun `a busy camera gets another chance, and a freed camera a fresh start`() {
+        numbers = mutableListOf(0x8001)
+        info = { answer(it, 0x2019) }
+        val collector = collector()
+        collector.lookFor(20)
+        assertEquals(4, infos)
+        info = { answer(it, data = objectInfo()) }
+        collector.lookFor(30)
+        assertEquals("a late attempt", 1, store.whole.size)
+
+        numbers = mutableListOf(0x8001)
+        name = "DSC2.JPG"
+        info = { answer(it, 0x2019) }
+        collector.lookFor(20)
+        // The camera got free by itself; the next photo has the same number.
+        numbers = mutableListOf(0)
+        collector.lookFor(1)
+        numbers = mutableListOf(0x8001, 0)
+        info = { answer(it, data = objectInfo()) }
+        collector.lookFor(2)
+        assertEquals(2, store.whole.size)
+    }
+
+    @Test
+    fun `photos with equal names and sizes are different photos when the camera was free in between`() {
+        val collector = collector()
+        name = ""
+        repeat(5) {
+            numbers = mutableListOf(0x8001, 0)
+            collector.lookFor(2)
+        }
+        assertEquals(5, store.whole.size)
+        assertEquals(0, store.stuck)
+    }
+
+    @Test
+    fun `before the session ends it tries again with pauses, and stops when told to`() {
+        numbers = mutableListOf(0x8001)
+        val from = clock.millis
+        info = { if (clock.millis - from < 2_500) answer(it, 0x2019) else { numbers = mutableListOf(0); answer(it, data = objectInfo()) } }
+        collector().finish(20_000)
+        assertEquals(1, store.whole.size)
+        assertEquals(3, infos)
+
+        numbers = mutableListOf(1)
+        looks = 0
+        lateinit var hurried: PhotoCollector
+        hurried = PhotoCollector(camera, store, log) { clock.advance(it.toDouble()); if (looks == 5) hurried.stopSoon() }
+        hurried.finish(20_000)
+        assertEquals(5, looks)
+    }
+
+    @Test
+    fun `a live picture gets through between two photos`() {
+        numbers = mutableListOf(0x8003, 0x8002, 0x8002, 0x8001, 0x8001, 0)
+        info = { name = "DSC$infos.JPG"; answer(it, data = objectInfo()) }
+        val order = StringBuilder()
+        val mailbox = FrameMailbox()
+        val end = clock.nanos + 1_000_000_000
+        var seen = 0
+        LivePictureLoop(camera, mailbox, log, collector()) { clock.advance(maxOf(1, it).toDouble()) }.run {
+            while (seen < store.whole.size) { order.append('F'); seen++ }
+            order.append('.')
+            clock.nanos < end
+        }
+        assertEquals(3, store.whole.size)
+        assertTrue(order.toString(), Regex("F\\.+F\\.+F").containsMatchIn(order))
     }
 
     @Test

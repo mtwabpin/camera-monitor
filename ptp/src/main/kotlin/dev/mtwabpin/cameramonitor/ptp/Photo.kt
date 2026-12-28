@@ -66,6 +66,6 @@ interface PhotoTarget {
     /** The whole photo was written. */
     fun complete()
 
-    /** No more will come, and something is missing, perhaps everything. */
-    fun incomplete()
+    /** No more will come, and something is missing, perhaps everything. [isStillInCamera]: it will be tried again. */
+    fun incomplete(isStillInCamera: Boolean)
 }

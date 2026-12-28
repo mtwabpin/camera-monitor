@@ -101,6 +101,9 @@ class SimulatedCamera(
         get() = lock.withLock { field }
         private set
 
+    /** The cable is in and [close] wasn't called. */
+    val isConnected: Boolean get() = lock.withLock { !gone }
+
     /** How fast photos go over the cable, 0 for as fast as possible. */
      var photoBytesPerSecond = 0
 

@@ -49,11 +49,12 @@ class PhotoMemory(@Volatile var destination: Int = 17, private val oldNumberMill
     /** Null when there is no photo, or when the camera is still working on it. */
     internal fun ready(now: Long): SimulatedFile? = synchronized(this) { waiting.firstOrNull()?.takeIf { it.readyNanos <= now }?.file }
 
-    internal fun fetched(now: Long) = synchronized(this) {
-        oldNumber = number(now)
-        oldUntilNanos = now + oldNumberMillis * 1_000_000
-        waiting.removeFirst()
-        Unit
+    internal fun fetched(now: Long) {
+        synchronized(this) {
+            oldNumber = number(now)
+            oldUntilNanos = now + oldNumberMillis * 1_000_000
+            waiting.removeFirst()
+        }
     }
 
     private companion object {

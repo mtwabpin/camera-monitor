@@ -2,7 +2,7 @@
 - Camera settings: Ctrl w/ Smartphone off, USB Connection = PC Remote, mode dial Movie (exposure program 0x8050, Movie P), shutter 1/30.
 - USB id in this mode 054c:0d10 (switched off and charging: 054c:0994 "USB Charger"). USB 2.0, 480 Mbit.
 - Start: OpenSession, 0x9201(1), 0x9201(2), 0x9202(0xc8), 0x9201(3); first picture 0.03 s later.
-- Picture: GetObject 0xffffc002. Bytes 0-3 offset of the JPEG, 4-7 its size. 1024x576, about 28 KB, 4:2:2.
+- Picture: GetObject 0xffffc002. Bytes 0-3 offset of the JPEG, 4-7 its size (see header.bin below). 1024x576, about 28 KB when trimmed to the JPEG's end, 4:2:2.
 - Rate: 15.0 different pictures/s, very even (median 67 ms, longest 73 ms), one answer takes 4.2 ms; asking too early gives 0x200f.
   gphoto2 2.5.32 reaches the same 15. So the camera sets the pace, not USB.
 - No LiveViewImageQuality property (d26a) on this camera.
@@ -26,6 +26,8 @@ Not measured: 24p, 4K, recording to the card at 60p, other photo modes, the phon
 ## Files here
 - `extinfo.bin`: data of 0x9202(0xc8), 136 bytes.
 - `props.bin`: data of 0x9209 (all properties), 1604 bytes, mode dial on Auto.
-- `header.bin`: the 1012 bytes before the JPEG in one live picture (Auto mode; that JPEG was 152,064 bytes, so sizes vary a lot with the scene).
+- `header.bin`: the 1012 bytes before the JPEG in one live picture (Auto mode). It names a size of 152,064 bytes = 297 x 512. That is
+  probably a block of fixed size with the JPEG at its start and filling behind it, not the size of the JPEG: in Movie mode the trimmed JPEGs had 18 to
+  31 KB, while the transfer time fits about 150 KB. Not proven, and what the filling holds is unknown; the app writes it into its log.
 - `properties-movie-mode.txt`: the same properties, decoded by gphoto2, in Movie mode.
 - `../../tools/lv.c`: the reader used for the numbers (libusb, Linux). It shows the whole start sequence.

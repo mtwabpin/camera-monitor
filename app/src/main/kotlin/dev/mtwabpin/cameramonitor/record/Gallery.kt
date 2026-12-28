@@ -1,5 +1,6 @@
 package dev.mtwabpin.cameramonitor.record
 
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
@@ -22,13 +23,9 @@ internal class Gallery(context: Context, private val log: EventLog) {
     private val resolver = context.contentResolver
     private val collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
-    /** The video that is being recorded; [recover] leaves it alone. Guarded by this. */
-    private var current: Uri? = null
-
     /** What a finished file holds. */
     class Content(val durationMillis: Long, val pictures: Long, val sound: Boolean)
 
-    @Synchronized
     fun create(): Uri {
         val name = "CameraMonitor_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.mp4"
         val values = ContentValues().apply {
@@ -37,7 +34,11 @@ internal class Gallery(context: Context, private val log: EventLog) {
             put(MediaStore.MediaColumns.RELATIVE_PATH, FOLDER)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        return (resolver.insert(collection, values) ?: throw IOException("the gallery gave no entry")).also { current = it }
+        synchronized(beingWritten) {
+            val uri = resolver.insert(collection, values) ?: throw IOException("the gallery gave no entry")
+            beingWritten += uri
+            return uri
+        }
     }
 
     fun open(uri: Uri): ParcelFileDescriptor = resolver.openFileDescriptor(uri, "rw") ?: throw IOException("the gallery gave no file")
@@ -56,9 +57,9 @@ internal class Gallery(context: Context, private val log: EventLog) {
         done(uri)
     }
 
-    @Synchronized
+    /** Not written any more. */
     fun done(uri: Uri) {
-        if (current == uri) current = null
+        synchronized(beingWritten) { beingWritten -= uri }
     }
 
     /** Null when no player could show it. */
@@ -98,17 +99,16 @@ internal class Gallery(context: Context, private val log: EventLog) {
         }
     }
 
-    /** Only entries of this app, in its folder, and not the one that is being written. */
-    @Synchronized
-    private fun unfinished(): List<Uri> {
+    /** Only entries of this app, in its folder, and not one that is being written. */
+    private fun unfinished(): List<Uri> = synchronized(beingWritten) {
         val selection = "${MediaStore.MediaColumns.OWNER_PACKAGE_NAME}=? AND ${MediaStore.MediaColumns.IS_PENDING}=1 AND " +
             "${MediaStore.MediaColumns.RELATIVE_PATH}=?"
         val arguments = arrayOf(packageName, "$FOLDER/")
         val columns = arrayOf(MediaStore.MediaColumns._ID)
         val cursor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val query = Bundle().apply {
-                putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
-                putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arguments)
+                putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+                putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arguments)
                 putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_ONLY)
             }
             resolver.query(collection, columns, query, null)
@@ -116,13 +116,15 @@ internal class Gallery(context: Context, private val log: EventLog) {
             @Suppress("DEPRECATION") // the only way on Android 10
             resolver.query(MediaStore.setIncludePending(collection), columns, selection, arguments, null)
         }
-        return cursor?.use { rows ->
+        cursor?.use { rows ->
             generateSequence { if (rows.moveToNext()) ContentUris.withAppendedId(collection, rows.getLong(0)) else null }
-                .filter { it != current }.toList()
+                .filter { it !in beingWritten }.toList()
         }.orEmpty()
     }
 
     private companion object {
+        /** Of the whole process, because [recover] must leave them alone. */
+        val beingWritten = mutableSetOf<Uri>()
         val FOLDER = "${Environment.DIRECTORY_MOVIES}/Camera Monitor"
     }
 }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- When Android offers this app. Decimal numbers; 1356 is 0x054c, Sony. Not every Sony device: game controllers are Sony too. -->
+<resources>
+    <!-- a6600: PC Remote (0d10), another USB mode (0d0f), charging (0994). -->
+    <usb-device vendor-id="1356" product-id="3344" />
+    <usb-device vendor-id="1356" product-id="3343" />
+    <usb-device vendor-id="1356" product-id="2452" />
+    <!-- Other Sony cameras: class 6, still image. -->
+    <usb-device vendor-id="1356" class="6" />
+</resources>

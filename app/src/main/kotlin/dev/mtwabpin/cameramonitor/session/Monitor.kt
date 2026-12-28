@@ -70,6 +70,7 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
     private var visible = false
     private var link: Link? = null
     private var usbDevice: UsbDevice? = null
+    private var askedFor: String? = null
     @Volatile private var simulated: SimulatedCamera? = null
 
     /** For the shared log: how the phone keeps up, next to the lines of the USB side. */
@@ -119,6 +120,9 @@ class Monitor(context: Context, private val log: AppLog, val settings: SettingsS
             mode == CameraMode.CHARGING -> mutableConnection.value = Connection.Charging
             mode == CameraMode.FILES -> mutableConnection.value = Connection.FilesMode
             !usb.hasAccess(device) -> {
+                // Android tells about one camera in several ways; one question is enough.
+                if (connection.value == Connection.AskingAccess && askedFor == device.deviceName) return
+                askedFor = device.deviceName
                 mutableConnection.value = Connection.AskingAccess
                 usb.askForAccess(device)
             }

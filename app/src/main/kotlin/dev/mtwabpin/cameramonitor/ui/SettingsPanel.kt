@@ -64,7 +64,8 @@ fun SettingsPanel(monitor: Monitor, log: AppLog, onClose: () -> Unit) {
         Surface(
             Modifier.align(Alignment.CenterEnd).fillMaxHeight().widthIn(max = 380.dp)
                 .clickable(remember { MutableInteractionSource() }, indication = null) { },
-            color = Color(0xF016191D),
+            color = Color(0xF816191D),
+            contentColor = Color.White,
         ) {
             Column(
                 Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),

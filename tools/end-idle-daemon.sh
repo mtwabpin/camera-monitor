@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ends this project's idle Gradle daemon to free its memory. Only call it while holding the build lock (tools/gradle.sh does).
+# Ends this project's idle Gradle daemon to free its memory. Only call it while no build of ours runs.
 # Ours is known by its JDK, compared as plain text. Never "gradlew --stop": that also stops the daemons of other projects.
 #   tools/end-idle-daemon.sh [--list]
 set -euo pipefail

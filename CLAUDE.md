@@ -11,7 +11,7 @@ Read `docs/PLAN.md` and `docs/a6600/MEASUREMENTS.md` first.
   remove anything in it. Prebuilt SDK tools run here already. Gradle 9.9.1, AGP 9.5.3, Kotlin 2.4.21 and Compose BOM 2026.11.01 are used by another
   project here, so they are probably in `~/.gradle` already; prefer them.
 - **Share the machine:** 12 threads, 30 GB of memory, used by the owner and by another agent (Kolahal) that builds and runs emulators. Nobody
-  waits for free memory: zram and the ZFS cache give way. At most one Gradle build and one emulator of ours. Use your own AVD with its own name
+  waits for free memory: zram and the ZFS cache give way. Use your own AVD with its own name
   and port 5580 or higher, always pass `-s` to adb, and never touch other emulators, never run `adb kill-server`.
 - **On battery** work goes on as usual, builds and emulators too. Only below 25% on battery finish the step, save, and pause the heavy ones.
 - **The owner's phone and camera:** use them only when the owner has said in this session that they are ready. Install only this app. Never format, delete or change

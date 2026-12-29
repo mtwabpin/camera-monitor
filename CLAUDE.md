@@ -13,7 +13,7 @@ Read `docs/PLAN.md` and `docs/a6600/MEASUREMENTS.md` first.
 - **Share the machine:** 12 threads, 30 GB of memory, used by the owner and by another agent (Kolahal) that builds and runs emulators. Before
   each build or emulator check that 6 GB are available. At most one Gradle build and one emulator of ours. Use your own AVD with its own name
   and port 5580 or higher, always pass `-s` to adb, and never touch other emulators, never run `adb kill-server`.
-- **On battery** (`/sys/class/power_supply/BAT*/status` says Discharging) don't run emulators or long builds; write code instead.
+- **On battery** work goes on as usual, builds and emulators too. Only below 25% on battery finish the step, save, and pause the heavy ones.
 - **The owner's phone and camera:** use them only when the owner has said in this session that they are ready. Install only this app. Never format, delete or change
   settings on the camera outside a test that the owner agreed to.
 - **Stay in this folder.** Don't read or change other projects, `~/Projects/GitHub/kolahal` included: it holds signing files.
